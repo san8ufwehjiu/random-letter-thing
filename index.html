@@ -35,6 +35,7 @@ button,a {
   font-weight:bold;
   text-decoration:none;
 }
+button:disabled {opacity:.5;}
 p {line-height:1.5;color:#d5e2ec;}
 </style>
 </head>
@@ -42,7 +43,7 @@ p {line-height:1.5;color:#d5e2ec;}
 <main>
 <h1>Realistic Physics</h1>
 <p>Minecraft Bedrock Physics Tool</p>
-<p>Touch blocks with the Physics Tool to activate falling physics.</p>
+<p>Tap blocks with the Physics Tool to activate falling physics.</p>
 <button id="build">BUILD MCADDON</button>
 <p id="status">Ready!</p>
 <div id="downloads"></div>
@@ -73,7 +74,7 @@ function key(dim,x,y,z) {
 function isAir(dim,x,y,z) {
   try {
     const b = dim.getBlock({x,y,z});
-    return !b || b.isAir;
+    return !!b && b.isAir;
   } catch {
     return false;
   }
@@ -91,7 +92,6 @@ function activateBlock(event) {
 
   const type = block.typeId;
 
-  // Skip air, liquids, and blocks that should not be moved.
   if (
     type === "minecraft:air" ||
     type.includes("water") ||
@@ -105,91 +105,121 @@ function activateBlock(event) {
     type === "minecraft:end_portal"
   ) return;
 
+  // Cancel normal block interaction while using the Physics Tool.
+  event.cancel = true;
+
   const dim = player.dimension;
-  let x = block.location.x;
-  let y = block.location.y;
-  let z = block.location.z;
+  const x = block.location.x;
+  const y = block.location.y;
+  const z = block.location.z;
 
   const startKey = key(dim,x,y,z);
   if (moving.has(startKey)) return;
 
   const direction = player.getViewDirection();
+
   let pushX = Math.abs(direction.x) > 0.35
     ? Math.sign(direction.x) : 0;
+
   let pushZ = Math.abs(direction.z) > 0.35
     ? Math.sign(direction.z) : 0;
 
-  try {
-    block.setType("minecraft:air");
-  } catch {
-    return;
-  }
-
-  moving.add(startKey);
-
-  let steps = 0;
-  let horizontalSteps = 0;
-
-  const task = system.runInterval(() => {
-    steps++;
-
-    if (steps > 100) {
-      moving.delete(startKey);
-      system.clearRun(task);
-      return;
-    }
-
-    let nx = x;
-    let ny = y - 1;
-    let nz = z;
-
-    // A small forward movement, followed by gravity.
-    if (horizontalSteps < 3 && steps % 5 === 0) {
-      const hx = x + pushX;
-      const hz = z + pushZ;
-
-      if (isAir(dim,hx,y,hz)) {
-        nx = hx;
-        nz = hz;
-        horizontalSteps++;
-      } else {
-        pushX = 0;
-        pushZ = 0;
-      }
-    }
-
-    // Stop when the block reaches a solid surface.
-    if (!isAir(dim,nx,ny,nz)) {
-      moving.delete(startKey);
-      system.clearRun(task);
-      return;
-    }
-
+  system.run(() => {
     try {
-      const oldBlock = dim.getBlock({x,y,z});
-      const newBlock = dim.getBlock({x:nx,y:ny,z:nz});
+      const current = dim.getBlock({x,y,z});
 
-      if (!oldBlock || !newBlock || !newBlock.isAir) {
+      if (!current || current.typeId !== type) return;
+
+      current.setType("minecraft:air");
+      moving.add(startKey);
+
+      let bx = x;
+      let by = y;
+      let bz = z;
+      let steps = 0;
+      let horizontalSteps = 0;
+      let finished = false;
+
+      function finish() {
+        if (finished) return;
+        finished = true;
+
+        try {
+          const spot = dim.getBlock({x:bx,y:by,z:bz});
+          if (spot && spot.isAir) {
+            spot.setType(type);
+          }
+        } catch {}
+
         moving.delete(startKey);
         system.clearRun(task);
-        return;
       }
 
-      newBlock.setType(type);
-      oldBlock.setType("minecraft:air");
+      const task = system.runInterval(() => {
+        if (finished) return;
 
-      x = nx;
-      y = ny;
-      z = nz;
+        steps++;
 
-    } catch {
-      moving.delete(startKey);
-      system.clearRun(task);
-    }
-  }, 4);
+        if (steps > 100) {
+          finish();
+          return;
+        }
+
+        let nx = bx;
+        let ny = by - 1;
+        let nz = bz;
+
+        // Push the block forward a little.
+        if (
+          horizontalSteps < 3 &&
+          steps % 5 === 0 &&
+          (pushX !== 0 || pushZ !== 0)
+        ) {
+          const hx = bx + pushX;
+          const hz = bz + pushZ;
+
+          if (isAir(dim,hx,by,hz)) {
+            nx = hx;
+            nz = hz;
+            horizontalSteps++;
+          } else {
+            pushX = 0;
+            pushZ = 0;
+          }
+        }
+
+        // If the space below is blocked, leave the block here.
+        if (!isAir(dim,nx,ny,nz)) {
+          finish();
+          return;
+        }
+
+        try {
+          const oldBlock = dim.getBlock({x:bx,y:by,z:bz});
+          const newBlock = dim.getBlock({x:nx,y:ny,z:nz});
+
+          if (!oldBlock || !newBlock || !newBlock.isAir) {
+            finish();
+            return;
+          }
+
+          newBlock.setType(type);
+          oldBlock.setType("minecraft:air");
+
+          bx = nx;
+          by = ny;
+          bz = nz;
+
+        } catch {
+          finish();
+        }
+      },4);
+
+    } catch {}
+  });
 }
 
-world.afterEvents.playerInteractWithBlock.subscribe(activateBlock);
+world.beforeEvents.playerInteractWithBlock.subscribe(activateBlock);
 `;
 
 function makeTexture() {
@@ -238,7 +268,7 @@ document.getElementById("build").onclick = async () => {
       format_version:2,
       header:{
         name:"Realistic Physics BP",
-        description:"Physics Tool behavior",
+        description:"Physics Tool falling block behavior",
         uuid:IDs.bp,
         version:[1,0,0],
         min_engine_version:[1,21,0]
@@ -329,6 +359,10 @@ document.getElementById("build").onclick = async () => {
     );
 
     const texture = await makeTexture();
+    if (!texture) {
+      throw new Error("Could not create the tool texture.");
+    }
+
     rp.file("textures/items/physics_tool.png",texture);
 
     status.textContent = "Creating MCADDON...";
