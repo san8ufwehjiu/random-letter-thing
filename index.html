@@ -42,8 +42,8 @@ p {line-height:1.5;color:#d5e2ec;}
 <body>
 <main>
 <h1>Realistic Physics</h1>
-<p>Minecraft Bedrock Physics Tool</p>
-<p>Tap blocks with the Physics Tool to activate falling physics.</p>
+<p>Minecraft Bedrock Physics + Weight System</p>
+<p>Use the Physics Tool on blocks and mobs to activate their physics or inspect their weight.</p>
 <button id="build">BUILD MCADDON</button>
 <p id="status">Ready!</p>
 <div id="downloads"></div>
@@ -67,6 +67,153 @@ import { world, system } from "@minecraft/server";
 const TOOL = "realistic:physics_tool";
 const moving = new Set();
 
+// Weight levels:
+// 1 = very light
+// 2 = light
+// 3 = medium
+// 4 = heavy
+// 5 = very heavy
+// 6 = massive
+
+function blockWeight(id) {
+  const name = id.replace("minecraft:","");
+
+  if (
+    name.includes("leaves") ||
+    name.includes("wool") ||
+    name.includes("carpet") ||
+    name.includes("flower") ||
+    name.includes("sapling") ||
+    name.includes("torch") ||
+    name.includes("azalea")
+  ) return 1;
+
+  if (
+    name.includes("planks") ||
+    name.includes("log") ||
+    name.includes("wood") ||
+    name.includes("hay_block") ||
+    name.includes("sponge") ||
+    name.includes("slime")
+  ) return 2;
+
+  if (
+    name.includes("dirt") ||
+    name.includes("sand") ||
+    name.includes("gravel") ||
+    name.includes("clay") ||
+    name.includes("glass") ||
+    name.includes("copper")
+  ) return 3;
+
+  if (
+    name.includes("stone") ||
+    name.includes("deepslate") ||
+    name.includes("brick") ||
+    name.includes("concrete") ||
+    name.includes("obsidian") ||
+    name.includes("prismarine")
+  ) return 4;
+
+  if (
+    name.includes("iron_block") ||
+    name.includes("gold_block") ||
+    name.includes("anvil") ||
+    name.includes("diamond_ore") ||
+    name.includes("emerald_ore")
+  ) return 5;
+
+  if (
+    name.includes("netherite") ||
+    name.includes("ancient_debris") ||
+    name.includes("diamond_block") ||
+    name.includes("emerald_block")
+  ) return 6;
+
+  return 3;
+}
+
+function mobWeight(id) {
+  const name = id.replace("minecraft:","");
+
+  if (
+    name.includes("chicken") ||
+    name.includes("rabbit") ||
+    name.includes("parrot") ||
+    name.includes("bat") ||
+    name.includes("bee") ||
+    name.includes("silverfish") ||
+    name.includes("allay")
+  ) return 1;
+
+  if (
+    name.includes("cat") ||
+    name.includes("ocelot") ||
+    name.includes("fox") ||
+    name.includes("wolf") ||
+    name.includes("armadillo") ||
+    name.includes("frog") ||
+    name.includes("turtle")
+  ) return 2;
+
+  if (
+    name.includes("pig") ||
+    name.includes("sheep") ||
+    name.includes("goat") ||
+    name.includes("skeleton") ||
+    name.includes("zombie") ||
+    name.includes("creeper") ||
+    name.includes("enderman")
+  ) return 3;
+
+  if (
+    name.includes("cow") ||
+    name.includes("horse") ||
+    name.includes("camel") ||
+    name.includes("llama") ||
+    name.includes("polar_bear") ||
+    name.includes("ravager")
+  ) return 4;
+
+  if (
+    name.includes("iron_golem") ||
+    name.includes("warden") ||
+    name.includes("elder_guardian")
+  ) return 5;
+
+  if (
+    name.includes("ender_dragon") ||
+    name.includes("wither")
+  ) return 6;
+
+  return 3;
+}
+
+function weightName(weight) {
+  return [
+    "",
+    "Very Light",
+    "Light",
+    "Medium",
+    "Heavy",
+    "Very Heavy",
+    "Massive"
+  ][weight] || "Medium";
+}
+
+function weightBar(weight) {
+  return "■".repeat(weight) + "□".repeat(6-weight);
+}
+
+function showWeight(player, name, weight) {
+  try {
+    player.onScreenDisplay.setActionBar(
+      name + " | " + weightName(weight) +
+      " | " + weightBar(weight)
+    );
+  } catch {}
+}
+
 function key(dim,x,y,z) {
   return dim.id + ":" + x + ":" + y + ":" + z;
 }
@@ -79,6 +226,8 @@ function isAir(dim,x,y,z) {
     return false;
   }
 }
+
+// BLOCK PHYSICS
 
 function activateBlock(event) {
   const player = event.player;
@@ -105,7 +254,6 @@ function activateBlock(event) {
     type === "minecraft:end_portal"
   ) return;
 
-  // Cancel normal block interaction while using the Physics Tool.
   event.cancel = true;
 
   const dim = player.dimension;
@@ -115,6 +263,9 @@ function activateBlock(event) {
 
   const startKey = key(dim,x,y,z);
   if (moving.has(startKey)) return;
+
+  const weight = blockWeight(type);
+  showWeight(player, type.replace("minecraft:",""), weight);
 
   const direction = player.getViewDirection();
 
@@ -127,7 +278,6 @@ function activateBlock(event) {
   system.run(() => {
     try {
       const current = dim.getBlock({x,y,z});
-
       if (!current || current.typeId !== type) return;
 
       current.setType("minecraft:air");
@@ -139,6 +289,12 @@ function activateBlock(event) {
       let steps = 0;
       let horizontalSteps = 0;
       let finished = false;
+
+      // Lighter blocks move more easily.
+      const maxPush = Math.max(1,7-weight);
+
+      // Heavy blocks fall faster in this grid-based simulation.
+      const tickSpeed = Math.max(1,7-weight);
 
       function finish() {
         if (finished) return;
@@ -169,9 +325,8 @@ function activateBlock(event) {
         let ny = by - 1;
         let nz = bz;
 
-        // Push the block forward a little.
         if (
-          horizontalSteps < 3 &&
+          horizontalSteps < maxPush &&
           steps % 5 === 0 &&
           (pushX !== 0 || pushZ !== 0)
         ) {
@@ -188,7 +343,6 @@ function activateBlock(event) {
           }
         }
 
-        // If the space below is blocked, leave the block here.
         if (!isAir(dim,nx,ny,nz)) {
           finish();
           return;
@@ -213,13 +367,49 @@ function activateBlock(event) {
         } catch {
           finish();
         }
-      },4);
+      },tickSpeed);
+    } catch {}
+  });
+}
 
+// MOB WEIGHT AND PUSH
+
+function activateMob(event) {
+  const player = event.player;
+  const held = event.itemStack;
+  const target = event.target;
+
+  if (!player || !held || held.typeId !== TOOL) return;
+  if (!target || !target.isValid) return;
+  if (target.typeId === "minecraft:player") return;
+
+  event.cancel = true;
+
+  const weight = mobWeight(target.typeId);
+  const name = target.typeId.replace("minecraft:","");
+
+  showWeight(player,name,weight);
+
+  const direction = player.getViewDirection();
+
+  // Lighter mobs receive a stronger push.
+  const strength = 1.1 / weight;
+
+  system.run(() => {
+    try {
+      if (!target.isValid) return;
+
+      target.applyImpulse({
+        x: direction.x * strength,
+        y: 0.15,
+        z: direction.z * strength
+      });
     } catch {}
   });
 }
 
 world.beforeEvents.playerInteractWithBlock.subscribe(activateBlock);
+world.beforeEvents.playerInteractWithEntity.subscribe(activateMob);
 `;
 
 function makeTexture() {
@@ -268,7 +458,7 @@ document.getElementById("build").onclick = async () => {
       format_version:2,
       header:{
         name:"Realistic Physics BP",
-        description:"Physics Tool falling block behavior",
+        description:"Physics and visual weight system",
         uuid:IDs.bp,
         version:[1,0,0],
         min_engine_version:[1,21,0]
@@ -359,6 +549,7 @@ document.getElementById("build").onclick = async () => {
     );
 
     const texture = await makeTexture();
+
     if (!texture) {
       throw new Error("Could not create the tool texture.");
     }
@@ -384,7 +575,7 @@ document.getElementById("build").onclick = async () => {
     const link = document.createElement("a");
 
     link.href = url;
-    link.download = "Realistic_Physics.mcaddon";
+    link.download = "Realistic_Physics_Weight_System.mcaddon";
     link.textContent = "DOWNLOAD REALISTIC PHYSICS";
 
     downloads.appendChild(link);
