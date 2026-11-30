@@ -4,27 +4,27 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Realistic Water & Physics</title>
+<title>Realistic Physics Builder</title>
 <style>
 body {
   background:#101820;
   color:white;
   font-family:Arial,sans-serif;
   text-align:center;
-  padding:25px 15px;
+  padding:20px;
 }
 main {
   max-width:500px;
   margin:auto;
   background:#1c2935;
-  padding:25px;
+  padding:24px;
   border-radius:18px;
 }
 h1 {color:#58d6a3;}
 button,a {
   display:block;
-  box-sizing:border-box;
   width:100%;
+  box-sizing:border-box;
   padding:16px;
   margin-top:18px;
   border:0;
@@ -40,9 +40,9 @@ p {line-height:1.5;color:#d5e2ec;}
 </head>
 <body>
 <main>
-<h1>Realistic Water & Physics</h1>
-<p>Minecraft Bedrock Add-On Builder</p>
-<p>Builds your Behavior Pack and Resource Pack together.</p>
+<h1>Realistic Physics</h1>
+<p>Minecraft Bedrock Physics Tool</p>
+<p>Touch blocks with the Physics Tool to activate falling physics.</p>
 <button id="build">BUILD MCADDON</button>
 <p id="status">Ready!</p>
 <div id="downloads"></div>
@@ -51,196 +51,204 @@ p {line-height:1.5;color:#d5e2ec;}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 const IDs = {
-  bp:"a43b7c12-5d91-4a26-8e73-2c8f6d1b904e",
-  data:"b52c8d23-6ea2-4b37-9f84-3d9e7a2c105f",
-  script:"c63d9e34-7fb3-4c48-a095-4e0f8b3d216a",
-  rp:"d74e1a92-8c35-4f61-a027-6b9d3e5f812c",
-  resources:"e85f2b03-9d46-4072-b138-7c0e4f6a923d"
+ bp:"a43b7c12-5d91-4a26-8e73-2c8f6d1b904e",
+ data:"b52c8d23-6ea2-4b37-9f84-3d9e7a2c105f",
+ script:"c63d9e34-7fb3-4c48-a095-4e0f8b3d216a",
+ rp:"d74e1a92-8c35-4f61-a027-6b9d3e5f812c",
+ resources:"e85f2b03-9d46-4072-b138-7c0e4f6a923d"
 };
 
 const json = x => JSON.stringify(x,null,2);
 
-function block(id,texture,transparent=false) {
-  return {
-    format_version:"1.21.50",
-    "minecraft:block":{
-      description:{
-        identifier:id,
-        menu_category:{category:"construction"}
-      },
-      components:{
-        "minecraft:geometry":"minecraft:geometry.full_block",
-        "minecraft:material_instances":{
-          "*":{
-            texture,
-            render_method:transparent?"blend":"opaque"
-          }
-        },
-        "minecraft:collision_box":{},
-        "minecraft:selection_box":{}
+const mainScript = `
+import { world, system } from "@minecraft/server";
+
+const TOOL = "realistic:physics_tool";
+const moving = new Set();
+
+function key(dim,x,y,z) {
+  return dim.id + ":" + x + ":" + y + ":" + z;
+}
+
+function isAir(dim,x,y,z) {
+  try {
+    const b = dim.getBlock({x,y,z});
+    return !b || b.isAir;
+  } catch {
+    return false;
+  }
+}
+
+function activateBlock(event) {
+  const player = event.player;
+  const held = event.itemStack;
+
+  if (!player || !held || held.typeId !== TOOL) return;
+  if (!event.isFirstEvent) return;
+
+  const block = event.block;
+  if (!block || !block.isValid) return;
+
+  const type = block.typeId;
+
+  // Skip air, liquids, and blocks that should not be moved.
+  if (
+    type === "minecraft:air" ||
+    type.includes("water") ||
+    type.includes("lava") ||
+    type.includes("chest") ||
+    type.includes("shulker_box") ||
+    type.includes("furnace") ||
+    type.includes("command_block") ||
+    type === "minecraft:bedrock" ||
+    type === "minecraft:barrier" ||
+    type === "minecraft:end_portal"
+  ) return;
+
+  const dim = player.dimension;
+  let x = block.location.x;
+  let y = block.location.y;
+  let z = block.location.z;
+
+  const startKey = key(dim,x,y,z);
+  if (moving.has(startKey)) return;
+
+  const direction = player.getViewDirection();
+  let pushX = Math.abs(direction.x) > 0.35
+    ? Math.sign(direction.x) : 0;
+  let pushZ = Math.abs(direction.z) > 0.35
+    ? Math.sign(direction.z) : 0;
+
+  try {
+    block.setType("minecraft:air");
+  } catch {
+    return;
+  }
+
+  moving.add(startKey);
+
+  let steps = 0;
+  let horizontalSteps = 0;
+
+  const task = system.runInterval(() => {
+    steps++;
+
+    if (steps > 100) {
+      moving.delete(startKey);
+      system.clearRun(task);
+      return;
+    }
+
+    let nx = x;
+    let ny = y - 1;
+    let nz = z;
+
+    // A small forward movement, followed by gravity.
+    if (horizontalSteps < 3 && steps % 5 === 0) {
+      const hx = x + pushX;
+      const hz = z + pushZ;
+
+      if (isAir(dim,hx,y,hz)) {
+        nx = hx;
+        nz = hz;
+        horizontalSteps++;
+      } else {
+        pushX = 0;
+        pushZ = 0;
       }
     }
-  };
-}
 
-function item(id,name,icon) {
-  return {
-    format_version:"1.21.50",
-    "minecraft:item":{
-      description:{
-        identifier:id,
-        menu_category:{category:"items"}
-      },
-      components:{
-        "minecraft:display_name":{value:name},
-        "minecraft:icon":icon,
-        "minecraft:max_stack_size":64
+    // Stop when the block reaches a solid surface.
+    if (!isAir(dim,nx,ny,nz)) {
+      moving.delete(startKey);
+      system.clearRun(task);
+      return;
+    }
+
+    try {
+      const oldBlock = dim.getBlock({x,y,z});
+      const newBlock = dim.getBlock({x:nx,y:ny,z:nz});
+
+      if (!oldBlock || !newBlock || !newBlock.isAir) {
+        moving.delete(startKey);
+        system.clearRun(task);
+        return;
       }
+
+      newBlock.setType(type);
+      oldBlock.setType("minecraft:air");
+
+      x = nx;
+      y = ny;
+      z = nz;
+
+    } catch {
+      moving.delete(startKey);
+      system.clearRun(task);
     }
-  };
+  }, 4);
 }
 
-function placer(id,name,icon,blockId) {
-  const result=item(id,name,icon);
-  result["minecraft:item"].components["minecraft:block_placer"]={
-    block:blockId
-  };
-  return result;
-}
-
-function texture(colors,mark) {
-  const c=document.createElement("canvas");
-  c.width=16;c.height=16;
-  const x=c.getContext("2d");
-
-  for(let y=0;y<16;y++){
-    for(let a=0;a<16;a++){
-      x.fillStyle=colors[(a*3+y*5+a*y)%colors.length];
-      x.fillRect(a,y,1,1);
-    }
-  }
-
-  if(mark==="pump"){
-    x.fillStyle="#222";
-    x.fillRect(4,4,8,8);
-    x.fillStyle="#aaa";
-    x.fillRect(5,5,6,6);
-  }
-  if(mark==="converter"){
-    x.strokeStyle="#ddd";
-    x.strokeRect(2,2,12,12);
-  }
-  return c.toDataURL("image/png");
-}
-
-function pngData(url) {
-  return fetch(url).then(r=>r.blob());
-}
-
-const script = `
-import { world, system, ItemStack } from "@minecraft/server";
-
-const PUMP = "realistic:water_pump";
-const CONVERTER = "realistic:realistic_converter";
-const PHYSICS = "realistic:physics_block";
-const BOAT = "realistic:physics_boat";
-
-function give(player,id,count=1) {
-  const inv=player.getComponent("minecraft:inventory")?.container;
-  if(!inv)return;
-  const leftover=inv.addItem(new ItemStack(id,count));
-  if(leftover)player.dimension.spawnItem(leftover,player.location);
-}
-
-world.afterEvents.playerInteractWithBlock.subscribe(event=>{
-  const player=event.player;
-  const block=event.block;
-
-  if(block.typeId===PUMP){
-    const d=player.getViewDirection();
-    const pos={
-      x:Math.floor(block.location.x+d.x*2),
-      y:Math.floor(block.location.y+d.y*2),
-      z:Math.floor(block.location.z+d.z*2)
-    };
-    try{
-      const target=player.dimension.getBlock(pos);
-      if(target&&target.isAir){
-        target.setType("minecraft:water");
-      }
-    }catch{}
-  }
-
-  if(block.typeId===CONVERTER){
-    const inv=player.getComponent("minecraft:inventory")?.container;
-    if(!inv)return;
-    const slot=player.selectedSlotIndex;
-    const held=inv.getItem(slot);
-    if(!held||held.typeId==="minecraft:air")return;
-
-    if(held.amount>1){
-      held.amount--;
-      inv.setItem(slot,held);
-    }else{
-      inv.setItem(slot,undefined);
-    }
-    give(player,PHYSICS);
-  }
-});
-
-world.afterEvents.itemUse.subscribe(event=>{
-  const player=event.source;
-  if(!player||player.typeId!=="minecraft:player")return;
-
-  if(event.itemStack.typeId===PHYSICS){
-    const d=player.getViewDirection();
-    player.applyImpulse({
-      x:d.x*1.2,y:0.2,z:d.z*1.2
-    });
-  }
-
-  if(event.itemStack.typeId===BOAT){
-    const d=player.getViewDirection();
-    const pos={
-      x:player.location.x+d.x*2,
-      y:player.location.y,
-      z:player.location.z+d.z*2
-    };
-    try{
-      player.dimension.spawnEntity("minecraft:boat",pos);
-    }catch{}
-  }
-});
+world.afterEvents.playerInteractWithBlock.subscribe(activateBlock);
 `;
 
-document.getElementById("build").onclick=async()=>{
-  const status=document.getElementById("status");
-  const downloads=document.getElementById("downloads");
-  const button=document.getElementById("build");
+function makeTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 16;
+  canvas.height = 16;
 
-  button.disabled=true;
-  downloads.innerHTML="";
+  const ctx = canvas.getContext("2d");
 
-  try{
-    if(!window.JSZip)throw new Error("ZIP library did not load. Refresh the page.");
+  ctx.fillStyle = "#222d35";
+  ctx.fillRect(0,0,16,16);
 
-    status.textContent="Building packs...";
+  ctx.fillStyle = "#58d6a3";
+  ctx.fillRect(3,2,10,12);
 
-    const zip=new JSZip();
-    const bp=zip.folder("Realistic_Water_Physics_BP");
-    const rp=zip.folder("Realistic_Water_Physics_RP");
+  ctx.fillStyle = "#c5fff0";
+  ctx.fillRect(6,4,4,8);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(7,6,2,4);
+
+  return new Promise(resolve => {
+    canvas.toBlob(resolve,"image/png");
+  });
+}
+
+document.getElementById("build").onclick = async () => {
+  const status = document.getElementById("status");
+  const downloads = document.getElementById("downloads");
+  const button = document.getElementById("build");
+
+  button.disabled = true;
+  downloads.innerHTML = "";
+
+  try {
+    if (!window.JSZip) {
+      throw new Error("ZIP library failed to load. Refresh the page.");
+    }
+
+    status.textContent = "Building Behavior Pack...";
+
+    const bp = new JSZip();
+    const rp = new JSZip();
 
     bp.file("manifest.json",json({
       format_version:2,
       header:{
-        name:"Realistic Water & Physics BP",
-        description:"Water and physics mechanics",
+        name:"Realistic Physics BP",
+        description:"Physics Tool behavior",
         uuid:IDs.bp,
         version:[1,0,0],
         min_engine_version:[1,21,0]
       },
       modules:[
-        {type:"data",uuid:IDs.data,version:[1,0,0]},
+        {
+          type:"data",
+          uuid:IDs.data,
+          version:[1,0,0]
+        },
         {
           type:"script",
           language:"javascript",
@@ -250,106 +258,108 @@ document.getElementById("build").onclick=async()=>{
         }
       ],
       dependencies:[
-        {uuid:IDs.rp,version:[1,0,0]},
-        {module_name:"@minecraft/server",version:"2.0.0"}
+        {
+          uuid:IDs.rp,
+          version:[1,0,0]
+        },
+        {
+          module_name:"@minecraft/server",
+          version:"2.0.0"
+        }
       ]
     }));
 
-    bp.file("blocks/water_pump.json",json(
-      block("realistic:water_pump","water_pump_texture")));
-    bp.file("blocks/realistic_leaves.json",json(
-      block("realistic:realistic_leaves","realistic_leaves_texture",true)));
-    bp.file("blocks/realistic_converter.json",json(
-      block("realistic:realistic_converter","realistic_converter_texture")));
+    bp.file("items/physics_tool.json",json({
+      format_version:"1.21.50",
+      "minecraft:item":{
+        description:{
+          identifier:"realistic:physics_tool",
+          menu_category:{
+            category:"equipment"
+          }
+        },
+        components:{
+          "minecraft:display_name":{
+            value:"Physics Tool"
+          },
+          "minecraft:icon":"physics_tool",
+          "minecraft:max_stack_size":1,
+          "minecraft:hand_equipped":true
+        }
+      }
+    }));
 
-    bp.file("items/water_pump.json",json(
-      placer("realistic:water_pump_item","Water Pump","water_pump_icon","realistic:water_pump")));
-    bp.file("items/realistic_converter.json",json(
-      placer("realistic:realistic_converter_item","Realistic Converter","converter_icon","realistic:realistic_converter")));
-    bp.file("items/physics_block.json",json(
-      item("realistic:physics_block","Physics Block","physics_icon")));
-    bp.file("items/physics_boat.json",json(
-      item("realistic:physics_boat","Physics Boat","boat_icon")));
+    bp.file("scripts/main.js",mainScript);
 
-    bp.file("scripts/main.js",script);
+    status.textContent = "Building Resource Pack...";
 
     rp.file("manifest.json",json({
       format_version:2,
       header:{
-        name:"Realistic Water & Physics RP",
-        description:"Textures for Realistic Water & Physics",
+        name:"Realistic Physics RP",
+        description:"Physics Tool textures",
         uuid:IDs.rp,
         version:[1,0,0],
         min_engine_version:[1,21,0]
       },
       modules:[
-        {type:"resources",uuid:IDs.resources,version:[1,0,0]}
+        {
+          type:"resources",
+          uuid:IDs.resources,
+          version:[1,0,0]
+        }
       ]
     }));
 
-    rp.file("textures/terrain_texture.json",json({
-      resource_pack_name:"realistic_water_physics",
-      texture_name:"atlas.terrain",
-      padding:8,
-      num_mip_levels:4,
-      texture_data:{
-        water_pump_texture:{textures:"textures/blocks/water_pump"},
-        realistic_leaves_texture:{textures:"textures/blocks/realistic_leaves"},
-        realistic_converter_texture:{textures:"textures/blocks/realistic_converter"}
-      }
-    }));
-
     rp.file("textures/item_texture.json",json({
-      resource_pack_name:"realistic_water_physics",
+      resource_pack_name:"realistic_physics",
       texture_name:"atlas.items",
       texture_data:{
-        water_pump_icon:{textures:"textures/items/water_pump"},
-        converter_icon:{textures:"textures/items/converter"},
-        physics_icon:{textures:"textures/items/physics_block"},
-        boat_icon:{textures:"textures/items/physics_boat"}
+        physics_tool:{
+          textures:"textures/items/physics_tool"
+        }
       }
     }));
 
-    const images=[
-      ["textures/blocks/water_pump.png",["#777","#555","#aaa","#333"],"pump"],
-      ["textures/blocks/realistic_leaves.png",["#356b2c","#4d8735","#285321","#70a64a"],""],
-      ["textures/blocks/realistic_converter.png",["#777","#888","#555","#999"],"converter"],
-      ["textures/items/water_pump.png",["#777","#555","#aaa","#333"],"pump"],
-      ["textures/items/converter.png",["#777","#888","#555","#999"],"converter"],
-      ["textures/items/physics_block.png",["#777","#aaa","#555","#888"],""],
-      ["textures/items/physics_boat.png",["#8c5528","#a66a32","#633a1c","#c18b50"],""]
-    ];
-
-    for(const [path,colors,mark] of images){
-      const data=texture(colors,mark);
-      const blob=await pngData(data);
-      rp.file(path,blob);
-    }
-
     rp.file("texts/languages.json",json(["en_US"]));
-    rp.file("texts/en_US.lang",
-      "tile.realistic:water_pump.name=Water Pump\\n"+
-      "tile.realistic:realistic_leaves.name=Realistic Leaves\\n"+
-      "tile.realistic:realistic_converter.name=Realistic Converter\\n"+
-      "item.realistic:physics_block=Physics Block\\n"+
-      "item.realistic:physics_boat=Physics Boat\\n"
+
+    rp.file(
+      "texts/en_US.lang",
+      "item.realistic:physics_tool=Physics Tool\\n"
     );
 
-    status.textContent="Creating MCADDON...";
-    const blob=await zip.generateAsync({type:"blob",compression:"DEFLATE"});
-    const url=URL.createObjectURL(blob);
+    const texture = await makeTexture();
+    rp.file("textures/items/physics_tool.png",texture);
 
-    const link=document.createElement("a");
-    link.href=url;
-    link.download="Realistic_Water_Physics.mcaddon";
-    link.textContent="DOWNLOAD MCADDON";
+    status.textContent = "Creating MCADDON...";
+
+    const bpBlob = await bp.generateAsync({type:"blob"});
+    const rpBlob = await rp.generateAsync({type:"blob"});
+
+    const addon = new JSZip();
+
+    addon.file("Realistic_Physics_BP.mcpack",bpBlob);
+    addon.file("Realistic_Physics_RP.mcpack",rpBlob);
+
+    const finalBlob = await addon.generateAsync({
+      type:"blob",
+      compression:"DEFLATE"
+    });
+
+    const url = URL.createObjectURL(finalBlob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = "Realistic_Physics.mcaddon";
+    link.textContent = "DOWNLOAD REALISTIC PHYSICS";
+
     downloads.appendChild(link);
+    status.textContent = "Your MCADDON is ready!";
 
-    status.textContent="Your package is ready!";
-  }catch(error){
-    status.textContent="Error: "+error.message;
-  }finally{
-    button.disabled=false;
+  } catch(error) {
+    status.textContent = "Error: " + error.message;
+  } finally {
+    button.disabled = false;
   }
 };
 </script>
