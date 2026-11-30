@@ -40,16 +40,18 @@ p {line-height:1.5;color:#d5e2ec;}
 </style>
 </head>
 <body>
+
 <main>
 <h1>Realistic Physics</h1>
-<p>Minecraft Bedrock Physics + Weight System</p>
-<p>Use the Physics Tool on blocks and mobs to activate their physics or inspect their weight.</p>
+<p>Bedrock Physics, Block Weights, Mob Weights and Water Effects</p>
+<p>Hold the Physics Tool and tap blocks or mobs.</p>
 <button id="build">BUILD MCADDON</button>
 <p id="status">Ready!</p>
 <div id="downloads"></div>
 </main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
 <script>
 const IDs = {
  bp:"a43b7c12-5d91-4a26-8e73-2c8f6d1b904e",
@@ -66,14 +68,7 @@ import { world, system } from "@minecraft/server";
 
 const TOOL = "realistic:physics_tool";
 const moving = new Set();
-
-// Weight levels:
-// 1 = very light
-// 2 = light
-// 3 = medium
-// 4 = heavy
-// 5 = very heavy
-// 6 = massive
+const waterPositions = new Map();
 
 function blockWeight(id) {
   const name = id.replace("minecraft:","");
@@ -205,7 +200,7 @@ function weightBar(weight) {
   return "■".repeat(weight) + "□".repeat(6-weight);
 }
 
-function showWeight(player, name, weight) {
+function showWeight(player,name,weight) {
   try {
     player.onScreenDisplay.setActionBar(
       name + " | " + weightName(weight) +
@@ -237,7 +232,7 @@ function activateBlock(event) {
   if (!event.isFirstEvent) return;
 
   const block = event.block;
-  if (!block || !block.isValid) return;
+  if (!block) return;
 
   const type = block.typeId;
 
@@ -265,8 +260,6 @@ function activateBlock(event) {
   if (moving.has(startKey)) return;
 
   const weight = blockWeight(type);
-  showWeight(player, type.replace("minecraft:",""), weight);
-
   const direction = player.getViewDirection();
 
   let pushX = Math.abs(direction.x) > 0.35
@@ -277,6 +270,12 @@ function activateBlock(event) {
 
   system.run(() => {
     try {
+      showWeight(
+        player,
+        type.replace("minecraft:",""),
+        weight
+      );
+
       const current = dim.getBlock({x,y,z});
       if (!current || current.typeId !== type) return;
 
@@ -289,12 +288,9 @@ function activateBlock(event) {
       let steps = 0;
       let horizontalSteps = 0;
       let finished = false;
+      let task;
 
-      // Lighter blocks move more easily.
       const maxPush = Math.max(1,7-weight);
-
-      // Heavy blocks fall faster in this grid-based simulation.
-      const tickSpeed = Math.max(1,7-weight);
 
       function finish() {
         if (finished) return;
@@ -308,10 +304,13 @@ function activateBlock(event) {
         } catch {}
 
         moving.delete(startKey);
-        system.clearRun(task);
+
+        if (task !== undefined) {
+          system.clearRun(task);
+        }
       }
 
-      const task = system.runInterval(() => {
+      task = system.runInterval(() => {
         if (finished) return;
 
         steps++;
@@ -325,6 +324,7 @@ function activateBlock(event) {
         let ny = by - 1;
         let nz = bz;
 
+        // Lighter blocks travel farther sideways.
         if (
           horizontalSteps < maxPush &&
           steps % 5 === 0 &&
@@ -367,12 +367,13 @@ function activateBlock(event) {
         } catch {
           finish();
         }
-      },tickSpeed);
+      },3);
+
     } catch {}
   });
 }
 
-// MOB WEIGHT AND PUSH
+// MOB WEIGHTS AND PUSHING
 
 function activateMob(event) {
   const player = event.player;
@@ -380,7 +381,7 @@ function activateMob(event) {
   const target = event.target;
 
   if (!player || !held || held.typeId !== TOOL) return;
-  if (!target || !target.isValid) return;
+  if (!target) return;
   if (target.typeId === "minecraft:player") return;
 
   event.cancel = true;
@@ -388,16 +389,15 @@ function activateMob(event) {
   const weight = mobWeight(target.typeId);
   const name = target.typeId.replace("minecraft:","");
 
-  showWeight(player,name,weight);
-
   const direction = player.getViewDirection();
-
-  // Lighter mobs receive a stronger push.
   const strength = 1.1 / weight;
 
+  // Schedule actions outside the restricted event.
   system.run(() => {
     try {
       if (!target.isValid) return;
+
+      showWeight(player,name,weight);
 
       target.applyImpulse({
         x: direction.x * strength,
@@ -408,8 +408,92 @@ function activateMob(event) {
   });
 }
 
-world.beforeEvents.playerInteractWithBlock.subscribe(activateBlock);
-world.beforeEvents.playerInteractWithEntity.subscribe(activateMob);
+// WATER EFFECTS
+// These add particles around entities in existing water.
+// They do not replace Minecraft's built-in water physics.
+
+let waterTick = 0;
+
+system.runInterval(() => {
+  waterTick++;
+
+  const dimensions = [
+    world.getDimension("overworld"),
+    world.getDimension("nether"),
+    world.getDimension("the_end")
+  ];
+
+  for (const dim of dimensions) {
+    try {
+      const entities = dim.getEntities();
+
+      for (const entity of entities) {
+        try {
+          if (!entity.isValid || !entity.isInWater) continue;
+
+          const pos = entity.location;
+          const old = waterPositions.get(entity.id);
+
+          if (old) {
+            const dx = pos.x - old.x;
+            const dy = pos.y - old.y;
+            const dz = pos.z - old.z;
+            const movement = Math.sqrt(
+              dx*dx + dy*dy + dz*dz
+            );
+
+            // Splash when an entity moves through water.
+            if (movement > 0.04) {
+              dim.spawnParticle(
+                "minecraft:splash_particle",
+                {
+                  x:pos.x,
+                  y:pos.y + 0.35,
+                  z:pos.z
+                }
+              );
+            }
+          }
+
+          // Occasional bubbles around submerged entities.
+          if (waterTick % 20 === 0) {
+            dim.spawnParticle(
+              "minecraft:bubble_particle",
+              {
+                x:pos.x,
+                y:pos.y + 0.3,
+                z:pos.z
+              }
+            );
+          }
+
+          waterPositions.set(entity.id,{
+            x:pos.x,
+            y:pos.y,
+            z:pos.z
+          });
+
+        } catch {}
+      }
+    } catch {}
+  }
+
+  // Prevent the tracking map from growing forever.
+  if (waterTick % 1200 === 0) {
+    waterPositions.clear();
+  }
+
+},5);
+
+// EVENT CONNECTIONS
+
+world.beforeEvents.playerInteractWithBlock.subscribe(
+  activateBlock
+);
+
+world.beforeEvents.playerInteractWithEntity.subscribe(
+  activateMob
+);
 `;
 
 function makeTexture() {
@@ -458,29 +542,29 @@ document.getElementById("build").onclick = async () => {
       format_version:2,
       header:{
         name:"Realistic Physics BP",
-        description:"Physics and visual weight system",
+        description:"Block weights, mob weights and water effects",
         uuid:IDs.bp,
-        version:[1,0,0],
+        version:[1,0,1],
         min_engine_version:[1,21,0]
       },
       modules:[
         {
           type:"data",
           uuid:IDs.data,
-          version:[1,0,0]
+          version:[1,0,1]
         },
         {
           type:"script",
           language:"javascript",
           uuid:IDs.script,
-          version:[1,0,0],
+          version:[1,0,1],
           entry:"scripts/main.js"
         }
       ],
       dependencies:[
         {
           uuid:IDs.rp,
-          version:[1,0,0]
+          version:[1,0,1]
         },
         {
           module_name:"@minecraft/server",
@@ -517,16 +601,16 @@ document.getElementById("build").onclick = async () => {
       format_version:2,
       header:{
         name:"Realistic Physics RP",
-        description:"Physics Tool textures",
+        description:"Physics Tool texture",
         uuid:IDs.rp,
-        version:[1,0,0],
+        version:[1,0,1],
         min_engine_version:[1,21,0]
       },
       modules:[
         {
           type:"resources",
           uuid:IDs.resources,
-          version:[1,0,0]
+          version:[1,0,1]
         }
       ]
     }));
