@@ -5,10 +5,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Disappearing Letter Blocks</title>
-
 <style>
 * { box-sizing: border-box; }
-
 body {
   margin: 0;
   padding: 25px;
@@ -17,7 +15,6 @@ body {
   font-family: Arial, sans-serif;
   text-align: center;
 }
-
 .container {
   max-width: 520px;
   margin: auto;
@@ -25,14 +22,8 @@ body {
   background: #252525;
   border-radius: 16px;
 }
-
 h1 { color: #55ddff; }
-
-p {
-  color: #ddd;
-  line-height: 1.5;
-}
-
+p { color: #ddd; line-height: 1.5; }
 button {
   width: 100%;
   padding: 17px;
@@ -44,9 +35,7 @@ button {
   font-size: 18px;
   font-weight: bold;
 }
-
 button:disabled { opacity: 0.5; }
-
 #status {
   margin-top: 18px;
   color: #55ddff;
@@ -58,21 +47,14 @@ button:disabled { opacity: 0.5; }
 <body>
 <div class="container">
   <h1>Disappearing Letter Blocks</h1>
-
+  <p>Minecraft Bedrock 26.62<br>Regenerating Chunk Edition</p>
   <p>
-    Minecraft Bedrock 26.62<br>
-    Behavior Pack + Resource Pack
+    All 26 letters. Full chunk clearing.
+    Players are locked during clearing and regeneration.
   </p>
-
-  <p>
-    Survive each letter round! Your entire 16 × 16 chunk
-    is checked, and removed blocks are restored after the round.
-  </p>
-
   <button id="downloadButton" onclick="createAddon()">
     Download .mcaddon
   </button>
-
   <div id="status">Ready to build!</div>
 </div>
 
@@ -102,25 +84,22 @@ async function createAddon() {
 
     const bpManifest = {
       format_version: 2,
-
       header: {
         name: "Disappearing Letter Blocks BP",
-        description: "Regenerating Chunk Letter Survival",
+        description: "26 Letter Regenerating Chunk Survival",
         uuid: "3816aa8a-4c40-4d43-a50e-9234f4cde295",
-        version: [1, 0, 3],
+        version: [1, 0, 4],
         min_engine_version: [1, 21, 0]
       },
-
       modules: [
         {
           type: "script",
           language: "javascript",
           uuid: "36134acb-b0fb-4bbd-baa5-5b9bf43aad52",
-          version: [1, 0, 3],
+          version: [1, 0, 4],
           entry: "scripts/main.js"
         }
       ],
-
       dependencies: [
         {
           module_name: "@minecraft/server",
@@ -128,7 +107,7 @@ async function createAddon() {
         },
         {
           uuid: "1e5241b3-abf6-4243-8b37-5e0dade865a9",
-          version: [1, 0, 3]
+          version: [1, 0, 4]
         }
       ]
     };
@@ -149,26 +128,24 @@ import {
 const ROUND_SECONDS = 10;
 const RESTORE_DELAY_SECONDS = 5;
 
-const LETTERS = [
-  "A", "B", "C", "D", "F", "G", "I",
-  "L", "M", "N", "O", "P", "Q", "R",
-  "S", "T", "W"
-];
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 
 let currentLetter = "";
 let timeLeft = ROUND_SECONDS;
 let roundPhase = "playing";
 let roundBusy = false;
 
+let lockedPlayers = new Map();
+let freezeTask = undefined;
+
 // =====================================
-// BLOCKS THAT MUST NOT BE REMOVED
+// PROTECTED BLOCKS
 // =====================================
 
-// Containers and blocks with special stored data are
-// skipped so their inventories and text are not lost.
+// Bedrock is deliberately NOT protected.
+// Containers and blocks with special data are protected.
 
 const PROTECTED_BLOCKS = [
-  "minecraft:bedrock",
   "minecraft:barrier",
   "minecraft:structure_void",
   "minecraft:command_block",
@@ -176,7 +153,6 @@ const PROTECTED_BLOCKS = [
   "minecraft:repeating_command_block",
   "minecraft:structure_block",
   "minecraft:jigsaw",
-
   "minecraft:chest",
   "minecraft:trapped_chest",
   "minecraft:ender_chest",
@@ -195,7 +171,6 @@ const PROTECTED_BLOCKS = [
   "minecraft:vault",
   "minecraft:trial_spawner",
   "minecraft:mob_spawner",
-
   "minecraft:sign",
   "minecraft:standing_sign",
   "minecraft:wall_sign",
@@ -219,16 +194,12 @@ function isProtectedBlock(block) {
 // =====================================
 
 function getBlockLetter(block) {
-  if (!block) return "";
-
-  if (block.typeId === "minecraft:air") {
+  if (!block || block.typeId === "minecraft:air") {
     return "";
   }
 
   const parts = block.typeId.split(":");
-  const blockName = parts[parts.length - 1];
-
-  return blockName.charAt(0).toUpperCase();
+  return parts[parts.length - 1].charAt(0).toUpperCase();
 }
 
 function pickLetter() {
@@ -240,38 +211,77 @@ function pickLetter() {
   roundBusy = false;
 
   world.sendMessage(
-    "§eNEW LETTER: §b§l" + currentLetter
+    "§eNEW LETTER: §b§l" + currentLetter +
+    " §7(A-Z)"
   );
 }
 
 // =====================================
-// PLAYER SAFETY CHECK
+// PLAYER LOCK SYSTEM
 // =====================================
 
-function getStandingBlock(player) {
-  try {
-    const loc = player.location;
+// Save each player's exact position and rotation.
+// Repeated teleporting keeps them in place during the round transition.
 
-    return player.dimension.getBlock({
-      x: Math.floor(loc.x),
-      y: Math.floor(loc.y) - 1,
-      z: Math.floor(loc.z)
-    });
+function lockAllPlayers() {
+  lockedPlayers.clear();
 
-  } catch (e) {
-    return undefined;
+  for (const player of world.getAllPlayers()) {
+    try {
+      lockedPlayers.set(player.id, {
+        player: player,
+        dimension: player.dimension,
+        location: {
+          x: player.location.x,
+          y: player.location.y,
+          z: player.location.z
+        },
+        rotation: player.getRotation()
+      });
+    } catch (e) {}
+  }
+
+  if (freezeTask !== undefined) return;
+
+  freezeTask = system.runInterval(() => {
+    if (roundPhase === "playing") {
+      unlockAllPlayers();
+      return;
+    }
+
+    for (const [id, saved] of lockedPlayers) {
+      try {
+        const player = saved.player;
+
+        player.teleport(saved.location, {
+          dimension: saved.dimension,
+          rotation: saved.rotation
+        });
+
+      } catch (e) {
+        // Player may have disconnected.
+      }
+    }
+  }, 1);
+}
+
+function unlockAllPlayers() {
+  lockedPlayers.clear();
+
+  if (freezeTask !== undefined) {
+    system.clearRun(freezeTask);
+    freezeTask = undefined;
   }
 }
 
 // =====================================
-// FIND PLAYER CHUNKS
+// CHUNK COLLECTION
 // =====================================
 
 function getPlayerChunks() {
-  const players = world.getAllPlayers();
   const chunks = new Map();
 
-  for (const player of players) {
+  for (const player of world.getAllPlayers()) {
     try {
       const loc = player.location;
 
@@ -295,12 +305,13 @@ function getPlayerChunks() {
 }
 
 // =====================================
-// CLEAR AND SAVE CHUNKS
+// CLEAR CHUNKS AND SAVE ORIGINAL BLOCKS
 // =====================================
 
 function* clearChunksJob(chunks, letter) {
   const savedBlocks = [];
   let removedCount = 0;
+  let failedCount = 0;
 
   for (const chunk of chunks) {
     const dimension = chunk.dimension;
@@ -315,8 +326,8 @@ function* clearChunksJob(chunks, letter) {
     } catch (e) {}
 
     world.sendMessage(
-      "§cChecking chunk at X " +
-      chunk.startX + " Z " + chunk.startZ
+      "§cClearing chunk: " +
+      chunk.startX + ", " + chunk.startZ
     );
 
     for (let x = chunk.startX; x < chunk.startX + 16; x++) {
@@ -326,12 +337,7 @@ function* clearChunksJob(chunks, letter) {
           try {
             const block = dimension.getBlock({ x, y, z });
 
-            if (!block) {
-              yield;
-              continue;
-            }
-
-            if (block.typeId === "minecraft:air") {
+            if (!block || block.typeId === "minecraft:air") {
               yield;
               continue;
             }
@@ -341,28 +347,32 @@ function* clearChunksJob(chunks, letter) {
               continue;
             }
 
-            const blockLetter = getBlockLetter(block);
-
-            if (blockLetter !== letter) {
+            if (getBlockLetter(block) !== letter) {
+              const typeId = block.typeId;
               const states = block.permutation.getAllStates();
 
-              // Save the original block type and all its states.
+              // Save before attempting to remove the block.
               savedBlocks.push({
                 dimension: dimension,
                 x: x,
                 y: y,
                 z: z,
-                typeId: block.typeId,
+                typeId: typeId,
                 states: states
               });
 
-              block.setType("minecraft:air");
-              removedCount++;
+              try {
+                block.setType("minecraft:air");
+                removedCount++;
+              } catch (e) {
+                failedCount++;
+              }
             }
 
-          } catch (e) {}
+          } catch (e) {
+            failedCount++;
+          }
 
-          // Spread the work across ticks.
           yield;
         }
       }
@@ -370,20 +380,27 @@ function* clearChunksJob(chunks, letter) {
   }
 
   world.sendMessage(
-    "§cBlocks removed: §e" + removedCount
+    "§cRemoval complete! §e" + removedCount +
+    " §fblocks removed."
   );
 
-  world.sendMessage(
-    "§6The chunks will regenerate in " +
-    RESTORE_DELAY_SECONDS + " seconds!"
-  );
+  if (failedCount > 0) {
+    world.sendMessage(
+      "§6Some blocks could not be changed: " + failedCount
+    );
+  }
 
   roundPhase = "waiting";
+
+  world.sendMessage(
+    "§6Regeneration begins in " +
+    RESTORE_DELAY_SECONDS + " seconds."
+  );
 
   system.runTimeout(() => {
     roundPhase = "restoring";
 
-    world.sendMessage("§aRegenerating original blocks...");
+    world.sendMessage("§aRestoring the original chunks...");
 
     system.runJob(restoreChunksJob(savedBlocks));
 
@@ -391,7 +408,7 @@ function* clearChunksJob(chunks, letter) {
 }
 
 // =====================================
-// RESTORE SAVED BLOCKS
+// RESTORE ORIGINAL BLOCKS
 // =====================================
 
 function* restoreChunksJob(savedBlocks) {
@@ -406,20 +423,19 @@ function* restoreChunksJob(savedBlocks) {
         z: saved.z
       });
 
-      // Only restore into air.
-      // This prevents overwriting a block a player placed.
+      // Do not overwrite blocks players have placed.
       if (!block || block.typeId !== "minecraft:air") {
         skippedCount++;
         yield;
         continue;
       }
 
-      const originalPermutation = BlockPermutation.resolve(
+      const permutation = BlockPermutation.resolve(
         saved.typeId,
         saved.states
       );
 
-      block.setPermutation(originalPermutation);
+      block.setPermutation(permutation);
       restoredCount++;
 
     } catch (e) {
@@ -430,7 +446,7 @@ function* restoreChunksJob(savedBlocks) {
   }
 
   world.sendMessage(
-    "§aChunk regeneration complete!"
+    "§aRegeneration complete!"
   );
 
   world.sendMessage(
@@ -438,12 +454,13 @@ function* restoreChunksJob(savedBlocks) {
     " §7| Skipped: §e" + skippedCount
   );
 
-  // Start the next letter only after restoration finishes.
+  // Release players and start the next letter.
+  unlockAllPlayers();
   pickLetter();
 }
 
 // =====================================
-// START A ROUND
+// START ROUND TRANSITION
 // =====================================
 
 function startRound() {
@@ -452,15 +469,23 @@ function startRound() {
   roundBusy = true;
   roundPhase = "clearing";
 
+  // Lock players before clearing begins.
+  lockAllPlayers();
+
   const chunks = getPlayerChunks();
 
   if (chunks.length === 0) {
+    unlockAllPlayers();
     pickLetter();
     return;
   }
 
   world.sendMessage(
-    "§cTIME'S UP! Clearing the player chunks!"
+    "§cTIME'S UP! YOU ARE LOCKED IN PLACE!"
+  );
+
+  world.sendMessage(
+    "§eThe entire chunk is being cleared!"
   );
 
   system.runJob(
@@ -469,10 +494,14 @@ function startRound() {
 }
 
 // =====================================
-// GAME TIMER
+// START GAME
 // =====================================
 
 pickLetter();
+
+// =====================================
+// MAIN TIMER
+// =====================================
 
 system.runInterval(() => {
   const players = world.getAllPlayers();
@@ -481,21 +510,27 @@ system.runInterval(() => {
 
   for (const player of players) {
     try {
-      const block = getStandingBlock(player);
+      const loc = player.location;
+
+      const block = player.dimension.getBlock({
+        x: Math.floor(loc.x),
+        y: Math.floor(loc.y) - 1,
+        z: Math.floor(loc.z)
+      });
+
       const safe =
         getBlockLetter(block) === currentLetter;
 
       let phaseText = "";
 
       if (roundPhase === "playing") {
-        phaseText =
-          "§fTIME: §c" + timeLeft + "s";
+        phaseText = "§fTIME: §c" + timeLeft + "s";
       } else if (roundPhase === "clearing") {
-        phaseText = "§cCLEARING CHUNK...";
+        phaseText = "§cCHUNK CLEARING";
       } else if (roundPhase === "waiting") {
-        phaseText = "§eWAITING FOR REGEN...";
+        phaseText = "§eWAITING FOR REGEN";
       } else {
-        phaseText = "§aRESTORING CHUNK...";
+        phaseText = "§aREGENERATING";
       }
 
       player.onScreenDisplay.setActionBar(
@@ -529,20 +564,18 @@ system.runInterval(() => {
 
     const rpManifest = {
       format_version: 2,
-
       header: {
         name: "Disappearing Letter Blocks RP",
         description: "Resource pack for Disappearing Letter Blocks",
         uuid: "1e5241b3-abf6-4243-8b37-5e0dade865a9",
-        version: [1, 0, 3],
+        version: [1, 0, 4],
         min_engine_version: [1, 21, 0]
       },
-
       modules: [
         {
           type: "resources",
           uuid: "e120b9a4-866f-42da-8ebe-44f6bcd62577",
-          version: [1, 0, 3]
+          version: [1, 0, 4]
         }
       ]
     };
@@ -553,7 +586,7 @@ system.runInterval(() => {
     // CREATE THE MCADDON
     // =====================================
 
-    status.textContent = "Creating the .mcaddon file...";
+    status.textContent = "Creating .mcaddon...";
 
     const blob = await zip.generateAsync({
       type: "blob",
@@ -565,7 +598,7 @@ system.runInterval(() => {
     const link = document.createElement("a");
 
     link.href = url;
-    link.download = "DisappearingLetterBlocks_Regenerating.mcaddon";
+    link.download = "DisappearingLetterBlocks_26_62.mcaddon";
 
     document.body.appendChild(link);
     link.click();
