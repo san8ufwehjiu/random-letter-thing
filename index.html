@@ -12,9 +12,9 @@
 * { box-sizing: border-box; }
 
 body {
-  font-family: Arial, sans-serif;
   background: #1e1e24;
   color: white;
+  font-family: Arial, sans-serif;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -27,24 +27,20 @@ body {
   background: #2b2b36;
   padding: 28px;
   border-radius: 14px;
-  max-width: 440px;
   width: 100%;
+  max-width: 440px;
   text-align: center;
-  box-shadow: 0 8px 24px #0008;
 }
 
-h1 { color: #4ade80; font-size: 25px; }
+h1 { color: #4ade80; }
+
 p { color: #cbd5e1; line-height: 1.5; }
-
-.control-group {
-  text-align: left;
-  margin: 18px 0;
-}
 
 label {
   display: block;
+  text-align: left;
+  margin: 18px 0 7px;
   font-weight: bold;
-  margin-bottom: 7px;
 }
 
 input {
@@ -58,38 +54,30 @@ input {
 }
 
 button {
+  width: 100%;
+  padding: 15px;
+  margin-top: 15px;
+  border: none;
+  border-radius: 8px;
   background: #22c55e;
   color: #052e16;
-  font-weight: bold;
   font-size: 16px;
-  border: none;
-  padding: 15px;
-  border-radius: 8px;
-  width: 100%;
-  margin-top: 12px;
+  font-weight: bold;
   cursor: pointer;
 }
 
-button:disabled {
-  opacity: 0.5;
-}
-
-.secondary {
-  background: #475569;
-  color: white;
-}
-
-.note {
-  margin-top: 20px;
-  font-size: 13px;
-  color: #94a3b8;
-}
+button:disabled { opacity: .5; }
 
 #status {
   margin-top: 18px;
   color: #4ade80;
   overflow-wrap: anywhere;
-  font-size: 14px;
+}
+
+.note {
+  color: #94a3b8;
+  font-size: 13px;
+  margin-top: 18px;
 }
 </style>
 </head>
@@ -102,47 +90,36 @@ button:disabled {
 
 <p>
 Minecraft Bedrock Letter Challenge!
-Stand on a block matching the displayed letter
-before the countdown ends.
+Stand on the correct block before time runs out.
 </p>
 
-<div class="control-group">
-<label for="timer">Countdown Seconds:</label>
-<input id="timer" type="number" value="10" min="3" max="60">
-</div>
+<label for="timer">Countdown Seconds</label>
+<input id="timer" type="number" min="3" max="60" value="10">
 
-<div class="control-group">
-<label for="radius">Block Delete Radius:</label>
-<input id="radius" type="number" value="8" min="3" max="15">
-</div>
+<label for="radius">Block Delete Radius</label>
+<input id="radius" type="number" min="3" max="15" value="8">
 
 <button id="generate" onclick="generateMod()">
-GENERATE & DOWNLOAD MCADDON
+GENERATE .MCADDON
 </button>
 
-<button id="backup" class="secondary" onclick="downloadBackup()" disabled>
-DOWNLOAD BACKUP ZIP
-</button>
-
-<div id="status">Ready to generate!</div>
+<div id="status">Ready!</div>
 
 <div class="note">
-Enable the behavior pack in Minecraft.
-Use a test world first. Beta APIs may be needed.
+Creates a Behavior Pack and Resource Pack.
+Test in a separate Minecraft world first.
 </div>
 
 </div>
 
 <script>
 
-let lastBlob = null;
-
-function generateUUID() {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(
-    /[xy]/g, function(c) {
+function uuid() {
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(
+    /[xy]/g,
+    function(c) {
       const r = Math.random() * 16 | 0;
-      const v = c === 'x' ? r : (r & 3 | 8);
-      return v.toString(16);
+      return (c === "x" ? r : (r & 3 | 8)).toString(16);
     }
   );
 }
@@ -150,39 +127,26 @@ function generateUUID() {
 function saveFile(blob, filename) {
 
   const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
+  const a = document.createElement("a");
 
-  link.href = url;
-  link.download = filename;
-  link.style.display = "none";
+  a.href = url;
+  a.download = filename;
+  a.style.display = "none";
 
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
 
-  setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, 60000);
-}
-
-async function downloadBackup() {
-  if (!lastBlob) return;
-
-  saveFile(lastBlob, "DisappearingLetterBlocks.zip");
-
-  document.getElementById("status").textContent =
-    "Backup ZIP download requested!";
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 async function generateMod() {
 
   const button = document.getElementById("generate");
-  const backup = document.getElementById("backup");
   const status = document.getElementById("status");
 
   if (typeof JSZip === "undefined") {
-    status.textContent =
-      "ERROR: JSZip failed to load. Check your internet connection.";
+    status.textContent = "ERROR: JSZip did not load.";
     return;
   }
 
@@ -195,42 +159,77 @@ async function generateMod() {
   ));
 
   button.disabled = true;
-  backup.disabled = true;
 
   try {
 
-    status.textContent = "Creating Minecraft add-on...";
+    status.textContent = "Creating both Minecraft packs...";
 
     const zip = new JSZip();
 
-    const headerUUID = generateUUID();
-    const moduleUUID = generateUUID();
+    // Unique identifiers for both packs
+    const bpHeader = uuid();
+    const bpModule = uuid();
+    const rpHeader = uuid();
+    const rpModule = uuid();
 
-    const manifest = {
+    // BEHAVIOR PACK MANIFEST
+
+    const behaviorManifest = {
       format_version: 2,
 
       header: {
-        name: "Disappearing Letter Blocks",
-        description:
-          "Survive the disappearing letter challenge!",
-        uuid: headerUUID,
+        name: "Disappearing Letter Blocks BP",
+        description: "Letter challenge behavior pack",
+        uuid: bpHeader,
         version: [1, 0, 0],
-        min_engine_version: [1, 21, 60]
+        min_engine_version: [1, 21, 0]
       },
 
-      modules: [{
-        type: "script",
-        language: "javascript",
-        uuid: moduleUUID,
-        version: [1, 0, 0],
-        entry: "scripts/main.js"
-      }],
+      modules: [
+        {
+          type: "script",
+          language: "javascript",
+          uuid: bpModule,
+          version: [1, 0, 0],
+          entry: "scripts/main.js"
+        }
+      ],
 
-      dependencies: [{
-        module_name: "@minecraft/server",
-        version: "1.17.0"
-      }]
+      dependencies: [
+        {
+          module_name: "@minecraft/server",
+          version: "1.17.0"
+        },
+        {
+          uuid: rpHeader,
+          version: [1, 0, 0]
+        }
+      ]
     };
+
+    // RESOURCE PACK MANIFEST
+
+    const resourceManifest = {
+      format_version: 2,
+
+      header: {
+        name: "Disappearing Letter Blocks RP",
+        description: "Letter challenge resource pack",
+        uuid: rpHeader,
+        version: [1, 0, 0],
+        min_engine_version: [1, 21, 0]
+      },
+
+      modules: [
+        {
+          type: "resources",
+          uuid: rpModule,
+          version: [1, 0, 0]
+        }
+      ]
+    };
+
+    // MINECRAFT SCRIPT
 
     const scriptCode = `
 
@@ -240,15 +239,16 @@ const ROUND_SECONDS = ${seconds};
 const RADIUS = ${radius};
 
 const LETTERS = [
-"A","B","C","D","F","G","I",
-"L","M","N","O","P","Q","R",
-"S","T","W"
+  "A","B","C","D","F","G","I",
+  "L","M","N","O","P","Q","R",
+  "S","T","W"
 ];
 
 let currentLetter = "";
 let timeLeft = ROUND_SECONDS;
 
 function pickLetter() {
+
   currentLetter =
     LETTERS[Math.floor(Math.random() * LETTERS.length)];
 
@@ -265,8 +265,7 @@ function getBlockLetter(block) {
     return "";
   }
 
-  const name = block.typeId
-    .replace("minecraft:", "");
+  const name = block.typeId.replace("minecraft:", "");
 
   return name.charAt(0).toUpperCase();
 }
@@ -274,11 +273,12 @@ function getBlockLetter(block) {
 function getStandingBlock(player) {
 
   try {
+
     const loc = player.location;
 
     return player.dimension.getBlock({
       x: Math.floor(loc.x),
-      y: Math.floor(loc.y - 0.1) - 1,
+      y: Math.floor(loc.y - 0.01) - 1,
       z: Math.floor(loc.z)
     });
 
@@ -311,7 +311,6 @@ function clearUnsafeBlocks(player) {
           });
 
           if (!block) continue;
-
           if (block.typeId === "minecraft:air") continue;
           if (block.typeId === "minecraft:bedrock") continue;
 
@@ -376,28 +375,56 @@ system.runInterval(() => {
 
 `;
 
-    zip.file(
+    // CREATE ROOT PACK FOLDERS
+    // These folders must be at the ZIP root.
+
+    const bp = zip.folder("DisappearingLetterBlocks_BP");
+    const rp = zip.folder("DisappearingLetterBlocks_RP");
+
+    // Add behavior pack files
+
+    bp.file(
       "manifest.json",
-      JSON.stringify(manifest, null, 2)
+      JSON.stringify(behaviorManifest, null, 2)
     );
 
-    zip.file(
-      "scripts/main.js",
+    bp.folder("scripts").file(
+      "main.js",
       scriptCode.trim()
     );
 
-    status.textContent = "Building ZIP archive...";
+    // Add resource pack files
+
+    rp.file(
+      "manifest.json",
+      JSON.stringify(resourceManifest, null, 2)
+    );
+
+    // Generate the combined Minecraft add-on
+
+    status.textContent = "Building valid ZIP archive...";
 
     const blob = await zip.generateAsync({
       type: "blob",
       compression: "DEFLATE",
-      compressionOptions: { level: 6 }
+      compressionOptions: {
+        level: 6
+      }
     });
 
-    lastBlob = blob;
-    backup.disabled = false;
+    // Verify ZIP can be opened before downloading
 
-    status.textContent = "ZIP created! Starting download...";
+    const verification = await JSZip.loadAsync(blob);
+
+    if (
+      !verification.file("DisappearingLetterBlocks_BP/manifest.json") ||
+      !verification.file("DisappearingLetterBlocks_RP/manifest.json") ||
+      !verification.file("DisappearingLetterBlocks_BP/scripts/main.js")
+    ) {
+      throw new Error("Pack files missing from ZIP.");
+    }
+
+    status.textContent = "ZIP verified! Starting download...";
 
     saveFile(
       blob,
@@ -405,20 +432,20 @@ system.runInterval(() => {
     );
 
     status.textContent =
-      "Download requested! Check your Files app.";
+      "SUCCESS! Your verified ZIP archive was created and the download was requested.";
 
   } catch (error) {
 
     console.error(error);
 
-    status.textContent =
-      "ERROR: " + error.message;
+    status.textContent = "ERROR: " + error.message;
 
   } finally {
 
     button.disabled = false;
 
   }
+
 }
 
 </script>
