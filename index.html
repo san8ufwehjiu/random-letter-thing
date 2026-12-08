@@ -3,95 +3,42 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Disappearing Letter Blocks Generator</title>
-
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disappearing Letter Blocks</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-
 <style>
-* { box-sizing: border-box; }
-
-body {
-  background: #1e1e24;
-  color: white;
-  font-family: Arial, sans-serif;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  min-height: 100vh;
-  margin: 0;
-  padding: 20px;
+*{box-sizing:border-box}
+body{
+ background:#1e1e24;color:white;font-family:Arial;
+ display:flex;justify-content:center;align-items:center;
+ min-height:100vh;margin:0;padding:20px
 }
-
-.card {
-  background: #2b2b36;
-  padding: 28px;
-  border-radius: 14px;
-  width: 100%;
-  max-width: 440px;
-  text-align: center;
+.card{
+ background:#2b2b36;padding:28px;border-radius:14px;
+ width:100%;max-width:440px;text-align:center
 }
-
-h1 { color: #4ade80; }
-
-p { color: #cbd5e1; line-height: 1.5; }
-
-label {
-  display: block;
-  text-align: left;
-  margin: 18px 0 7px;
-  font-weight: bold;
+h1{color:#4ade80}
+p{color:#cbd5e1;line-height:1.5}
+label{display:block;text-align:left;margin:18px 0 7px;font-weight:bold}
+input{
+ width:100%;padding:13px;border-radius:7px;
+ border:1px solid #475569;background:#1e1e24;
+ color:white;font-size:17px
 }
-
-input {
-  width: 100%;
-  padding: 13px;
-  border-radius: 7px;
-  border: 1px solid #475569;
-  background: #1e1e24;
-  color: white;
-  font-size: 17px;
+button{
+ width:100%;padding:15px;margin-top:15px;
+ border:0;border-radius:8px;background:#22c55e;
+ color:#052e16;font-weight:bold;font-size:16px
 }
-
-button {
-  width: 100%;
-  padding: 15px;
-  margin-top: 15px;
-  border: none;
-  border-radius: 8px;
-  background: #22c55e;
-  color: #052e16;
-  font-size: 16px;
-  font-weight: bold;
-  cursor: pointer;
-}
-
-button:disabled { opacity: .5; }
-
-#status {
-  margin-top: 18px;
-  color: #4ade80;
-  overflow-wrap: anywhere;
-}
-
-.note {
-  color: #94a3b8;
-  font-size: 13px;
-  margin-top: 18px;
-}
+button:disabled{opacity:.5}
+#status{margin-top:18px;color:#4ade80;overflow-wrap:anywhere}
+.note{font-size:13px;color:#94a3b8;margin-top:18px}
 </style>
 </head>
-
 <body>
-
 <div class="card">
-
 <h1>Disappearing Letter Blocks</h1>
-
-<p>
-Minecraft Bedrock Letter Challenge!
-Stand on the correct block before time runs out.
-</p>
+<p>Survive the Minecraft letter challenge! Stand on the correct block before time runs out.</p>
 
 <label for="timer">Countdown Seconds</label>
 <input id="timer" type="number" min="3" max="60" value="10">
@@ -99,356 +46,280 @@ Stand on the correct block before time runs out.
 <label for="radius">Block Delete Radius</label>
 <input id="radius" type="number" min="3" max="15" value="8">
 
-<button id="generate" onclick="generateMod()">
-GENERATE .MCADDON
-</button>
+<button id="generate" onclick="generateMod()">GENERATE .MCADDON</button>
 
-<div id="status">Ready!</div>
-
-<div class="note">
-Creates a Behavior Pack and Resource Pack.
-Test in a separate Minecraft world first.
-</div>
-
+<div id="status">Ready to generate!</div>
+<div class="note">Creates two separate MCpack files inside one MCaddon. Test in a separate world first.</div>
 </div>
 
 <script>
+function uuid(){
+ return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{
+  const r=Math.random()*16|0;
+  return (c==="x"?r:(r&3|8)).toString(16);
+ });
+}
 
-function uuid() {
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(
-    /[xy]/g,
-    function(c) {
-      const r = Math.random() * 16 | 0;
-      return (c === "x" ? r : (r & 3 | 8)).toString(16);
+function saveFile(blob,name){
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement("a");
+ a.href=url;
+ a.download=name;
+ a.style.display="none";
+ document.body.appendChild(a);
+ a.click();
+ a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+
+async function makePack(manifest,files){
+ const packZip=new JSZip();
+
+ packZip.file("manifest.json",JSON.stringify(manifest,null,2));
+
+ for(const [path,content] of Object.entries(files)){
+  packZip.file(path,content);
+ }
+
+ return await packZip.generateAsync({
+  type:"blob",
+  compression:"DEFLATE",
+  compressionOptions:{level:6}
+ });
+}
+
+async function generateMod(){
+ const button=document.getElementById("generate");
+ const status=document.getElementById("status");
+
+ if(typeof JSZip==="undefined"){
+  status.textContent="ERROR: JSZip failed to load.";
+  return;
+ }
+
+ const seconds=Math.max(3,Math.min(60,
+  Number(document.getElementById("timer").value)||10
+ ));
+
+ const radius=Math.max(3,Math.min(15,
+  Number(document.getElementById("radius").value)||8
+ ));
+
+ button.disabled=true;
+
+ try{
+  status.textContent="Creating behavior pack...";
+
+  const bpHeader=uuid();
+  const bpModule=uuid();
+  const rpHeader=uuid();
+  const rpModule=uuid();
+
+  const bpManifest={
+   format_version:2,
+   header:{
+    name:"Disappearing Letter Blocks BP",
+    description:"Disappearing Letter Blocks behavior pack",
+    uuid:bpHeader,
+    version:[1,0,0],
+    min_engine_version:[1,21,0]
+   },
+   modules:[{
+    type:"script",
+    language:"javascript",
+    uuid:bpModule,
+    version:[1,0,0],
+    entry:"scripts/main.js"
+   }],
+   dependencies:[
+    {
+     module_name:"@minecraft/server",
+     version:"1.17.0"
+    },
+    {
+     uuid:rpHeader,
+     version:[1,0,0]
     }
-  );
-}
+   ]
+  };
 
-function saveFile(blob, filename) {
+  const rpManifest={
+   format_version:2,
+   header:{
+    name:"Disappearing Letter Blocks RP",
+    description:"Disappearing Letter Blocks resource pack",
+    uuid:rpHeader,
+    version:[1,0,0],
+    min_engine_version:[1,21,0]
+   },
+   modules:[{
+    type:"resources",
+    uuid:rpModule,
+    version:[1,0,0]
+   }]
+  };
 
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-
-  a.href = url;
-  a.download = filename;
-  a.style.display = "none";
-
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-}
-
-async function generateMod() {
-
-  const button = document.getElementById("generate");
-  const status = document.getElementById("status");
-
-  if (typeof JSZip === "undefined") {
-    status.textContent = "ERROR: JSZip did not load.";
-    return;
-  }
-
-  const seconds = Math.max(3, Math.min(60,
-    parseInt(document.getElementById("timer").value) || 10
-  ));
-
-  const radius = Math.max(3, Math.min(15,
-    parseInt(document.getElementById("radius").value) || 8
-  ));
-
-  button.disabled = true;
-
-  try {
-
-    status.textContent = "Creating both Minecraft packs...";
-
-    const zip = new JSZip();
-
-    // Unique identifiers for both packs
-    const bpHeader = uuid();
-    const bpModule = uuid();
-    const rpHeader = uuid();
-    const rpModule = uuid();
-
-    // BEHAVIOR PACK MANIFEST
-
-    const behaviorManifest = {
-      format_version: 2,
-
-      header: {
-        name: "Disappearing Letter Blocks BP",
-        description: "Letter challenge behavior pack",
-        uuid: bpHeader,
-        version: [1, 0, 0],
-        min_engine_version: [1, 21, 0]
-      },
-
-      modules: [
-        {
-          type: "script",
-          language: "javascript",
-          uuid: bpModule,
-          version: [1, 0, 0],
-          entry: "scripts/main.js"
-        }
-      ],
-
-      dependencies: [
-        {
-          module_name: "@minecraft/server",
-          version: "1.17.0"
-        },
-        {
-          uuid: rpHeader,
-          version: [1, 0, 0]
-        }
-      ]
-    };
-
-    // RESOURCE PACK MANIFEST
-
-    const resourceManifest = {
-      format_version: 2,
-
-      header: {
-        name: "Disappearing Letter Blocks RP",
-        description: "Letter challenge resource pack",
-        uuid: rpHeader,
-        version: [1, 0, 0],
-        min_engine_version: [1, 21, 0]
-      },
-
-      modules: [
-        {
-          type: "resources",
-          uuid: rpModule,
-          version: [1, 0, 0]
-        }
-      ]
-    };
-
-    // MINECRAFT SCRIPT
-
-    const scriptCode = `
-
+  const scriptCode=`
 import { world, system } from "@minecraft/server";
 
-const ROUND_SECONDS = ${seconds};
-const RADIUS = ${radius};
+const ROUND_SECONDS=${seconds};
+const RADIUS=${radius};
 
-const LETTERS = [
-  "A","B","C","D","F","G","I",
-  "L","M","N","O","P","Q","R",
-  "S","T","W"
+const LETTERS=[
+"A","B","C","D","F","G","I",
+"L","M","N","O","P","Q","R","S","T","W"
 ];
 
-let currentLetter = "";
-let timeLeft = ROUND_SECONDS;
+let currentLetter="";
+let timeLeft=ROUND_SECONDS;
 
-function pickLetter() {
-
-  currentLetter =
-    LETTERS[Math.floor(Math.random() * LETTERS.length)];
-
-  timeLeft = ROUND_SECONDS;
-
-  world.sendMessage(
-    "§eNEW LETTER: §b§l" + currentLetter
-  );
+function pickLetter(){
+ currentLetter=LETTERS[Math.floor(Math.random()*LETTERS.length)];
+ timeLeft=ROUND_SECONDS;
+ world.sendMessage("§eNEW LETTER: §b§l"+currentLetter);
 }
 
-function getBlockLetter(block) {
-
-  if (!block || block.typeId === "minecraft:air") {
-    return "";
-  }
-
-  const name = block.typeId.replace("minecraft:", "");
-
-  return name.charAt(0).toUpperCase();
+function getBlockLetter(block){
+ if(!block || block.typeId==="minecraft:air") return "";
+ const name=block.typeId.replace("minecraft:","");
+ return name.charAt(0).toUpperCase();
 }
 
-function getStandingBlock(player) {
-
-  try {
-
-    const loc = player.location;
-
-    return player.dimension.getBlock({
-      x: Math.floor(loc.x),
-      y: Math.floor(loc.y - 0.01) - 1,
-      z: Math.floor(loc.z)
-    });
-
-  } catch (e) {
-    return undefined;
-  }
+function getStandingBlock(player){
+ try{
+  const loc=player.location;
+  return player.dimension.getBlock({
+   x:Math.floor(loc.x),
+   y:Math.floor(loc.y-0.01)-1,
+   z:Math.floor(loc.z)
+  });
+ }catch(e){return undefined;}
 }
 
-function clearUnsafeBlocks(player) {
+function clearUnsafeBlocks(player){
+ const dim=player.dimension;
+ const loc=player.location;
+ const px=Math.floor(loc.x);
+ const py=Math.floor(loc.y);
+ const pz=Math.floor(loc.z);
 
-  const dim = player.dimension;
-  const loc = player.location;
+ for(let x=-RADIUS;x<=RADIUS;x++){
+  for(let y=-6;y<=4;y++){
+   for(let z=-RADIUS;z<=RADIUS;z++){
+    try{
+     const block=dim.getBlock({
+      x:px+x,y:py+y,z:pz+z
+     });
 
-  const px = Math.floor(loc.x);
-  const py = Math.floor(loc.y);
-  const pz = Math.floor(loc.z);
+     if(!block) continue;
+     if(block.typeId==="minecraft:air") continue;
+     if(block.typeId==="minecraft:bedrock") continue;
 
-  for (let x = -RADIUS; x <= RADIUS; x++) {
-
-    for (let y = -6; y <= 4; y++) {
-
-      for (let z = -RADIUS; z <= RADIUS; z++) {
-
-        try {
-
-          const block = dim.getBlock({
-            x: px + x,
-            y: py + y,
-            z: pz + z
-          });
-
-          if (!block) continue;
-          if (block.typeId === "minecraft:air") continue;
-          if (block.typeId === "minecraft:bedrock") continue;
-
-          if (getBlockLetter(block) !== currentLetter) {
-            block.setType("minecraft:air");
-          }
-
-        } catch (e) {}
-
-      }
-    }
+     if(getBlockLetter(block)!==currentLetter){
+      block.setType("minecraft:air");
+     }
+    }catch(e){}
+   }
   }
+ }
 }
 
 pickLetter();
 
-system.runInterval(() => {
+system.runInterval(()=>{
+ const players=world.getAllPlayers();
+ if(players.length===0)return;
 
-  const players = world.getAllPlayers();
+ for(const player of players){
+  try{
+   const block=getStandingBlock(player);
+   const safe=getBlockLetter(block)===currentLetter;
 
-  if (players.length === 0) return;
+   player.onScreenDisplay.setActionBar(
+    "§eLETTER: §b§l"+currentLetter+
+    " §7| §fTIME: §c"+timeLeft+"s"+
+    " §7| "+(safe?"§aSAFE!":"§cMOVE!")
+   );
+  }catch(e){}
+ }
 
-  for (const player of players) {
-
-    try {
-
-      const block = getStandingBlock(player);
-      const letter = getBlockLetter(block);
-      const safe = letter === currentLetter;
-
-      player.onScreenDisplay.setActionBar(
-        "§eLETTER: §b§l" + currentLetter +
-        " §7| §fTIME: §c" + timeLeft + "s" +
-        " §7| " +
-        (safe ? "§aSAFE!" : "§cMOVE!")
-      );
-
-    } catch (e) {}
-
+ if(timeLeft<=0){
+  for(const player of players){
+   try{
+    player.playSound("random.explode");
+    clearUnsafeBlocks(player);
+   }catch(e){}
   }
-
-  if (timeLeft <= 0) {
-
-    for (const player of players) {
-
-      try {
-        player.playSound("random.explode");
-        clearUnsafeBlocks(player);
-      } catch (e) {}
-
-    }
-
-    pickLetter();
-
-  } else {
-
-    timeLeft--;
-
-  }
-
-}, 20);
-
+  pickLetter();
+ }else{
+  timeLeft--;
+ }
+},20);
 `;
 
-    // CREATE ROOT PACK FOLDERS
-    // These folders must be at the ZIP root.
+  const bpBlob=await makePack(bpManifest,{
+   "scripts/main.js":scriptCode.trim()
+  });
 
-    const bp = zip.folder("DisappearingLetterBlocks_BP");
-    const rp = zip.folder("DisappearingLetterBlocks_RP");
+  status.textContent="Creating resource pack...";
 
-    // Add behavior pack files
+  const rpBlob=await makePack(rpManifest,{});
 
-    bp.file(
-      "manifest.json",
-      JSON.stringify(behaviorManifest, null, 2)
-    );
+  status.textContent="Building combined MCADDON...";
 
-    bp.folder("scripts").file(
-      "main.js",
-      scriptCode.trim()
-    );
+  // Verify each individual pack.
+  const bpCheck=await JSZip.loadAsync(bpBlob);
+  const rpCheck=await JSZip.loadAsync(rpBlob);
 
-    // Add resource pack files
-
-    rp.file(
-      "manifest.json",
-      JSON.stringify(resourceManifest, null, 2)
-    );
-
-    // Generate the combined Minecraft add-on
-
-    status.textContent = "Building valid ZIP archive...";
-
-    const blob = await zip.generateAsync({
-      type: "blob",
-      compression: "DEFLATE",
-      compressionOptions: {
-        level: 6
-      }
-    });
-
-    // Verify ZIP can be opened before downloading
-
-    const verification = await JSZip.loadAsync(blob);
-
-    if (
-      !verification.file("DisappearingLetterBlocks_BP/manifest.json") ||
-      !verification.file("DisappearingLetterBlocks_RP/manifest.json") ||
-      !verification.file("DisappearingLetterBlocks_BP/scripts/main.js")
-    ) {
-      throw new Error("Pack files missing from ZIP.");
-    }
-
-    status.textContent = "ZIP verified! Starting download...";
-
-    saveFile(
-      blob,
-      "DisappearingLetterBlocks.mcaddon"
-    );
-
-    status.textContent =
-      "SUCCESS! Your verified ZIP archive was created and the download was requested.";
-
-  } catch (error) {
-
-    console.error(error);
-
-    status.textContent = "ERROR: " + error.message;
-
-  } finally {
-
-    button.disabled = false;
-
+  if(!bpCheck.file("manifest.json") ||
+     !bpCheck.file("scripts/main.js") ||
+     !rpCheck.file("manifest.json")){
+    throw new Error("An individual pack is incomplete.");
   }
 
+  // Outer MCADDON contains two MCpack archives.
+  const addon=new JSZip();
+
+  addon.file("DisappearingLetterBlocks_BP.mcpack",bpBlob);
+  addon.file("DisappearingLetterBlocks_RP.mcpack",rpBlob);
+
+  const finalBlob=await addon.generateAsync({
+   type:"blob",
+   compression:"DEFLATE",
+   compressionOptions:{level:6}
+  });
+
+  // Verify the outer ZIP and both nested MCpacks.
+  const outerCheck=await JSZip.loadAsync(finalBlob);
+
+  const bpFile=outerCheck.file("DisappearingLetterBlocks_BP.mcpack");
+  const rpFile=outerCheck.file("DisappearingLetterBlocks_RP.mcpack");
+
+  if(!bpFile || !rpFile){
+   throw new Error("Missing nested MCpack files.");
+  }
+
+  const bpVerified=await JSZip.loadAsync(await bpFile.async("blob"));
+  const rpVerified=await JSZip.loadAsync(await rpFile.async("blob"));
+
+  if(!bpVerified.file("manifest.json") ||
+     !rpVerified.file("manifest.json")){
+   throw new Error("Nested pack verification failed.");
+  }
+
+  status.textContent="Verified! Starting download...";
+
+  saveFile(finalBlob,"DisappearingLetterBlocks.mcaddon");
+
+  status.textContent="Download requested! Check your Files app.";
+
+ }catch(error){
+  console.error(error);
+  status.textContent="ERROR: "+error.message;
+ }finally{
+  button.disabled=false;
+ }
 }
-
 </script>
-
 </body>
 </html>
