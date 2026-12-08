@@ -1,676 +1,235 @@
-
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Realistic Physics Builder</title>
-<style>
-body {
-  background:#101820;
-  color:white;
-  font-family:Arial,sans-serif;
-  text-align:center;
-  padding:20px;
-}
-main {
-  max-width:500px;
-  margin:auto;
-  background:#1c2935;
-  padding:24px;
-  border-radius:18px;
-}
-h1 {color:#58d6a3;}
-button,a {
-  display:block;
-  width:100%;
-  box-sizing:border-box;
-  padding:16px;
-  margin-top:18px;
-  border:0;
-  border-radius:12px;
-  background:#20a875;
-  color:white;
-  font-size:17px;
-  font-weight:bold;
-  text-decoration:none;
-}
-button:disabled {opacity:.5;}
-p {line-height:1.5;color:#d5e2ec;}
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bedrock Disappearing Letter Blocks Generator</title>
+  <script src="https://cloudflare.com"></script>
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background-color: #1e1e24;
+      color: #ffffff;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+    }
+    .card {
+      background-color: #2b2b36;
+      padding: 30px;
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+      max-width: 420px;
+      width: 90%;
+      text-align: center;
+    }
+    h1 {
+      color: #4ade80;
+      font-size: 1.6rem;
+      margin-bottom: 10px;
+    }
+    p {
+      color: #cbd5e1;
+      font-size: 0.95rem;
+      margin-bottom: 20px;
+    }
+    .control-group {
+      text-align: left;
+      margin-bottom: 15px;
+    }
+    label {
+      display: block;
+      font-weight: bold;
+      margin-bottom: 5px;
+      font-size: 0.9rem;
+    }
+    input {
+      width: 100%;
+      padding: 10px;
+      border-radius: 6px;
+      border: 1px solid #475569;
+      background-color: #1e1e24;
+      color: white;
+      font-size: 1rem;
+      box-sizing: border-box;
+    }
+    button {
+      background-color: #22c55e;
+      color: #052e16;
+      font-weight: bold;
+      font-size: 1.1rem;
+      border: none;
+      padding: 14px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      width: 100%;
+      margin-top: 10px;
+      transition: background 0.2s;
+    }
+    button:hover {
+      background-color: #4ade80;
+    }
+    .note {
+      margin-top: 15px;
+      font-size: 0.8rem;
+      color: #94a3b8;
+    }
+  </style>
 </head>
 <body>
 
-<main>
-<h1>Realistic Physics</h1>
-<p>Bedrock Physics, Block Weights, Mob Weights and Water Effects</p>
-<p>Hold the Physics Tool and tap blocks or mobs.</p>
-<button id="build">BUILD MCADDON</button>
-<p id="status">Ready!</p>
-<div id="downloads"></div>
-</main>
+<div class="card">
+  <h1>Disappearing Letter Blocks</h1>
+  <p>Generate a custom Minecraft Bedrock <strong>.mcaddon</strong> inspired by the YouTube Shorts challenge!</p>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <div class="control-group">
+    <label for="timer">Countdown Seconds per Round:</label>
+    <input type="number" id="timer" value="10" min="3" max="60">
+  </div>
+
+  <div class="control-group">
+    <label for="radius">Block Delete Radius (Blocks around you):</label>
+    <input type="number" id="radius" value="8" min="3" max="15">
+  </div>
+
+  <button onclick="generateMod()">Generate & Download .mcaddon</button>
+
+  <div class="note">
+    <strong>Important:</strong> Turn ON <em>"Beta APIs"</em> in your Minecraft World Experiments settings before playing!
+  </div>
+</div>
 
 <script>
-const IDs = {
- bp:"a43b7c12-5d91-4a26-8e73-2c8f6d1b904e",
- data:"b52c8d23-6ea2-4b37-9f84-3d9e7a2c105f",
- script:"c63d9e34-7fb3-4c48-a095-4e0f8b3d216a",
- rp:"d74e1a92-8c35-4f61-a027-6b9d3e5f812c",
- resources:"e85f2b03-9d46-4072-b138-7c0e4f6a923d"
-};
+function generateUUID() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+    const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
+    return v.toString(16);
+  });
+}
 
-const json = x => JSON.stringify(x,null,2);
+async function generateMod() {
+  const seconds = parseInt(document.getElementById('timer').value) || 10;
+  const radius = parseInt(document.getElementById('radius').value) || 8;
 
-const mainScript = `
+  const zip = new JSZip();
+
+  const manifest = {
+    format_version: 2,
+    header: {
+      name: "Disappearing Letter Blocks",
+      description: `Stand on a block starting with the given letter within ${seconds}s or surrounding blocks vanish!`,
+      uuid: generateUUID(),
+      version:,
+      min_engine_version: [1, 21, 0]
+    },
+    modules: [
+      {
+        type: "script",
+        language: "javascript",
+        uuid: generateUUID(),
+        version:,
+        entry: "scripts/main.js"
+      }
+    ],
+    dependencies: [
+      {
+        module_name: "@minecraft/server",
+        version: "1.14.0"
+      }
+    ]
+  };
+
+  const scriptCode = `
 import { world, system } from "@minecraft/server";
 
-const TOOL = "realistic:physics_tool";
-const moving = new Set();
-const waterPositions = new Map();
+const ROUND_SECONDS = ${seconds};
+const RADIUS = ${radius};
+const LETTERS = ["A","B","C","D","F","G","I","L","M","N","O","P","Q","R","S","T","W"];
 
-function blockWeight(id) {
-  const name = id.replace("minecraft:","");
+let currentLetter = "";
+let timeLeft = ROUND_SECONDS;
 
-  if (
-    name.includes("leaves") ||
-    name.includes("wool") ||
-    name.includes("carpet") ||
-    name.includes("flower") ||
-    name.includes("sapling") ||
-    name.includes("torch") ||
-    name.includes("azalea")
-  ) return 1;
-
-  if (
-    name.includes("planks") ||
-    name.includes("log") ||
-    name.includes("wood") ||
-    name.includes("hay_block") ||
-    name.includes("sponge") ||
-    name.includes("slime")
-  ) return 2;
-
-  if (
-    name.includes("dirt") ||
-    name.includes("sand") ||
-    name.includes("gravel") ||
-    name.includes("clay") ||
-    name.includes("glass") ||
-    name.includes("copper")
-  ) return 3;
-
-  if (
-    name.includes("stone") ||
-    name.includes("deepslate") ||
-    name.includes("brick") ||
-    name.includes("concrete") ||
-    name.includes("obsidian") ||
-    name.includes("prismarine")
-  ) return 4;
-
-  if (
-    name.includes("iron_block") ||
-    name.includes("gold_block") ||
-    name.includes("anvil") ||
-    name.includes("diamond_ore") ||
-    name.includes("emerald_ore")
-  ) return 5;
-
-  if (
-    name.includes("netherite") ||
-    name.includes("ancient_debris") ||
-    name.includes("diamond_block") ||
-    name.includes("emerald_block")
-  ) return 6;
-
-  return 3;
+function pickLetter() {
+  currentLetter = LETTERS[Math.floor(Math.random() * LETTERS.length)];
+  timeLeft = ROUND_SECONDS;
 }
 
-function mobWeight(id) {
-  const name = id.replace("minecraft:","");
-
-  if (
-    name.includes("chicken") ||
-    name.includes("rabbit") ||
-    name.includes("parrot") ||
-    name.includes("bat") ||
-    name.includes("bee") ||
-    name.includes("silverfish") ||
-    name.includes("allay")
-  ) return 1;
-
-  if (
-    name.includes("cat") ||
-    name.includes("ocelot") ||
-    name.includes("fox") ||
-    name.includes("wolf") ||
-    name.includes("armadillo") ||
-    name.includes("frog") ||
-    name.includes("turtle")
-  ) return 2;
-
-  if (
-    name.includes("pig") ||
-    name.includes("sheep") ||
-    name.includes("goat") ||
-    name.includes("skeleton") ||
-    name.includes("zombie") ||
-    name.includes("creeper") ||
-    name.includes("enderman")
-  ) return 3;
-
-  if (
-    name.includes("cow") ||
-    name.includes("horse") ||
-    name.includes("camel") ||
-    name.includes("llama") ||
-    name.includes("polar_bear") ||
-    name.includes("ravager")
-  ) return 4;
-
-  if (
-    name.includes("iron_golem") ||
-    name.includes("warden") ||
-    name.includes("elder_guardian")
-  ) return 5;
-
-  if (
-    name.includes("ender_dragon") ||
-    name.includes("wither")
-  ) return 6;
-
-  return 3;
+function getBlockLetter(block) {
+  if (!block || block.typeId === "minecraft:air") return "";
+  const cleanName = block.typeId.replace("minecraft:", "");
+  return cleanName.charAt(0).toUpperCase();
 }
 
-function weightName(weight) {
-  return [
-    "",
-    "Very Light",
-    "Light",
-    "Medium",
-    "Heavy",
-    "Very Heavy",
-    "Massive"
-  ][weight] || "Medium";
-}
-
-function weightBar(weight) {
-  return "■".repeat(weight) + "□".repeat(6-weight);
-}
-
-function showWeight(player,name,weight) {
-  try {
-    player.onScreenDisplay.setActionBar(
-      name + " | " + weightName(weight) +
-      " | " + weightBar(weight)
-    );
-  } catch {}
-}
-
-function key(dim,x,y,z) {
-  return dim.id + ":" + x + ":" + y + ":" + z;
-}
-
-function isAir(dim,x,y,z) {
-  try {
-    const b = dim.getBlock({x,y,z});
-    return !!b && b.isAir;
-  } catch {
-    return false;
-  }
-}
-
-// BLOCK PHYSICS
-
-function activateBlock(event) {
-  const player = event.player;
-  const held = event.itemStack;
-
-  if (!player || !held || held.typeId !== TOOL) return;
-  if (!event.isFirstEvent) return;
-
-  const block = event.block;
-  if (!block) return;
-
-  const type = block.typeId;
-
-  if (
-    type === "minecraft:air" ||
-    type.includes("water") ||
-    type.includes("lava") ||
-    type.includes("chest") ||
-    type.includes("shulker_box") ||
-    type.includes("furnace") ||
-    type.includes("command_block") ||
-    type === "minecraft:bedrock" ||
-    type === "minecraft:barrier" ||
-    type === "minecraft:end_portal"
-  ) return;
-
-  event.cancel = true;
-
+function clearUnsafeBlocks(player) {
   const dim = player.dimension;
-  const x = block.location.x;
-  const y = block.location.y;
-  const z = block.location.z;
+  const loc = player.location;
+  const px = Math.floor(loc.x);
+  const py = Math.floor(loc.y);
+  const pz = Math.floor(loc.z);
 
-  const startKey = key(dim,x,y,z);
-  if (moving.has(startKey)) return;
-
-  const weight = blockWeight(type);
-  const direction = player.getViewDirection();
-
-  let pushX = Math.abs(direction.x) > 0.35
-    ? Math.sign(direction.x) : 0;
-
-  let pushZ = Math.abs(direction.z) > 0.35
-    ? Math.sign(direction.z) : 0;
-
-  system.run(() => {
-    try {
-      showWeight(
-        player,
-        type.replace("minecraft:",""),
-        weight
-      );
-
-      const current = dim.getBlock({x,y,z});
-      if (!current || current.typeId !== type) return;
-
-      current.setType("minecraft:air");
-      moving.add(startKey);
-
-      let bx = x;
-      let by = y;
-      let bz = z;
-      let steps = 0;
-      let horizontalSteps = 0;
-      let finished = false;
-      let task;
-
-      const maxPush = Math.max(1,7-weight);
-
-      function finish() {
-        if (finished) return;
-        finished = true;
-
+  for (let x = -RADIUS; x <= RADIUS; x++) {
+    for (let y = -6; y <= 4; y++) {
+      for (let z = -RADIUS; z <= RADIUS; z++) {
         try {
-          const spot = dim.getBlock({x:bx,y:by,z:bz});
-          if (spot && spot.isAir) {
-            spot.setType(type);
-          }
-        } catch {}
-
-        moving.delete(startKey);
-
-        if (task !== undefined) {
-          system.clearRun(task);
-        }
-      }
-
-      task = system.runInterval(() => {
-        if (finished) return;
-
-        steps++;
-
-        if (steps > 100) {
-          finish();
-          return;
-        }
-
-        let nx = bx;
-        let ny = by - 1;
-        let nz = bz;
-
-        // Lighter blocks travel farther sideways.
-        if (
-          horizontalSteps < maxPush &&
-          steps % 5 === 0 &&
-          (pushX !== 0 || pushZ !== 0)
-        ) {
-          const hx = bx + pushX;
-          const hz = bz + pushZ;
-
-          if (isAir(dim,hx,by,hz)) {
-            nx = hx;
-            nz = hz;
-            horizontalSteps++;
-          } else {
-            pushX = 0;
-            pushZ = 0;
-          }
-        }
-
-        if (!isAir(dim,nx,ny,nz)) {
-          finish();
-          return;
-        }
-
-        try {
-          const oldBlock = dim.getBlock({x:bx,y:by,z:bz});
-          const newBlock = dim.getBlock({x:nx,y:ny,z:nz});
-
-          if (!oldBlock || !newBlock || !newBlock.isAir) {
-            finish();
-            return;
-          }
-
-          newBlock.setType(type);
-          oldBlock.setType("minecraft:air");
-
-          bx = nx;
-          by = ny;
-          bz = nz;
-
-        } catch {
-          finish();
-        }
-      },3);
-
-    } catch {}
-  });
-}
-
-// MOB WEIGHTS AND PUSHING
-
-function activateMob(event) {
-  const player = event.player;
-  const held = event.itemStack;
-  const target = event.target;
-
-  if (!player || !held || held.typeId !== TOOL) return;
-  if (!target) return;
-  if (target.typeId === "minecraft:player") return;
-
-  event.cancel = true;
-
-  const weight = mobWeight(target.typeId);
-  const name = target.typeId.replace("minecraft:","");
-
-  const direction = player.getViewDirection();
-  const strength = 1.1 / weight;
-
-  // Schedule actions outside the restricted event.
-  system.run(() => {
-    try {
-      if (!target.isValid) return;
-
-      showWeight(player,name,weight);
-
-      target.applyImpulse({
-        x: direction.x * strength,
-        y: 0.15,
-        z: direction.z * strength
-      });
-    } catch {}
-  });
-}
-
-// WATER EFFECTS
-// These add particles around entities in existing water.
-// They do not replace Minecraft's built-in water physics.
-
-let waterTick = 0;
-
-system.runInterval(() => {
-  waterTick++;
-
-  const dimensions = [
-    world.getDimension("overworld"),
-    world.getDimension("nether"),
-    world.getDimension("the_end")
-  ];
-
-  for (const dim of dimensions) {
-    try {
-      const entities = dim.getEntities();
-
-      for (const entity of entities) {
-        try {
-          if (!entity.isValid || !entity.isInWater) continue;
-
-          const pos = entity.location;
-          const old = waterPositions.get(entity.id);
-
-          if (old) {
-            const dx = pos.x - old.x;
-            const dy = pos.y - old.y;
-            const dz = pos.z - old.z;
-            const movement = Math.sqrt(
-              dx*dx + dy*dy + dz*dz
-            );
-
-            // Splash when an entity moves through water.
-            if (movement > 0.04) {
-              dim.spawnParticle(
-                "minecraft:splash_particle",
-                {
-                  x:pos.x,
-                  y:pos.y + 0.35,
-                  z:pos.z
-                }
-              );
+          const block = dim.getBlock({ x: px + x, y: py + y, z: pz + z });
+          if (block && block.typeId !== "minecraft:air" && block.typeId !== "minecraft:bedrock") {
+            const firstLetter = getBlockLetter(block);
+            if (firstLetter !== currentLetter) {
+              block.setType("minecraft:air");
             }
           }
-
-          // Occasional bubbles around submerged entities.
-          if (waterTick % 20 === 0) {
-            dim.spawnParticle(
-              "minecraft:bubble_particle",
-              {
-                x:pos.x,
-                y:pos.y + 0.3,
-                z:pos.z
-              }
-            );
-          }
-
-          waterPositions.set(entity.id,{
-            x:pos.x,
-            y:pos.y,
-            z:pos.z
-          });
-
-        } catch {}
+        } catch (e) {}
       }
-    } catch {}
+    }
   }
-
-  // Prevent the tracking map from growing forever.
-  if (waterTick % 1200 === 0) {
-    waterPositions.clear();
-  }
-
-},5);
-
-// EVENT CONNECTIONS
-
-world.beforeEvents.playerInteractWithBlock.subscribe(
-  activateBlock
-);
-
-world.beforeEvents.playerInteractWithEntity.subscribe(
-  activateMob
-);
-`;
-
-function makeTexture() {
-  const canvas = document.createElement("canvas");
-  canvas.width = 16;
-  canvas.height = 16;
-
-  const ctx = canvas.getContext("2d");
-
-  ctx.fillStyle = "#222d35";
-  ctx.fillRect(0,0,16,16);
-
-  ctx.fillStyle = "#58d6a3";
-  ctx.fillRect(3,2,10,12);
-
-  ctx.fillStyle = "#c5fff0";
-  ctx.fillRect(6,4,4,8);
-
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(7,6,2,4);
-
-  return new Promise(resolve => {
-    canvas.toBlob(resolve,"image/png");
-  });
 }
 
-document.getElementById("build").onclick = async () => {
-  const status = document.getElementById("status");
-  const downloads = document.getElementById("downloads");
-  const button = document.getElementById("build");
+pickLetter();
 
-  button.disabled = true;
-  downloads.innerHTML = "";
+system.runInterval(() => {
+  const players = world.getAllPlayers();
+  if (players.length === 0) return;
 
-  try {
-    if (!window.JSZip) {
-      throw new Error("ZIP library failed to load. Refresh the page.");
-    }
-
-    status.textContent = "Building Behavior Pack...";
-
-    const bp = new JSZip();
-    const rp = new JSZip();
-
-    bp.file("manifest.json",json({
-      format_version:2,
-      header:{
-        name:"Realistic Physics BP",
-        description:"Block weights, mob weights and water effects",
-        uuid:IDs.bp,
-        version:[1,0,1],
-        min_engine_version:[1,21,0]
-      },
-      modules:[
-        {
-          type:"data",
-          uuid:IDs.data,
-          version:[1,0,1]
-        },
-        {
-          type:"script",
-          language:"javascript",
-          uuid:IDs.script,
-          version:[1,0,1],
-          entry:"scripts/main.js"
-        }
-      ],
-      dependencies:[
-        {
-          uuid:IDs.rp,
-          version:[1,0,1]
-        },
-        {
-          module_name:"@minecraft/server",
-          version:"2.0.0"
-        }
-      ]
-    }));
-
-    bp.file("items/physics_tool.json",json({
-      format_version:"1.21.50",
-      "minecraft:item":{
-        description:{
-          identifier:"realistic:physics_tool",
-          menu_category:{
-            category:"equipment"
-          }
-        },
-        components:{
-          "minecraft:display_name":{
-            value:"Physics Tool"
-          },
-          "minecraft:icon":"physics_tool",
-          "minecraft:max_stack_size":1,
-          "minecraft:hand_equipped":true
-        }
-      }
-    }));
-
-    bp.file("scripts/main.js",mainScript);
-
-    status.textContent = "Building Resource Pack...";
-
-    rp.file("manifest.json",json({
-      format_version:2,
-      header:{
-        name:"Realistic Physics RP",
-        description:"Physics Tool texture",
-        uuid:IDs.rp,
-        version:[1,0,1],
-        min_engine_version:[1,21,0]
-      },
-      modules:[
-        {
-          type:"resources",
-          uuid:IDs.resources,
-          version:[1,0,1]
-        }
-      ]
-    }));
-
-    rp.file("textures/item_texture.json",json({
-      resource_pack_name:"realistic_physics",
-      texture_name:"atlas.items",
-      texture_data:{
-        physics_tool:{
-          textures:"textures/items/physics_tool"
-        }
-      }
-    }));
-
-    rp.file("texts/languages.json",json(["en_US"]));
-
-    rp.file(
-      "texts/en_US.lang",
-      "item.realistic:physics_tool=Physics Tool\\n"
-    );
-
-    const texture = await makeTexture();
-
-    if (!texture) {
-      throw new Error("Could not create the tool texture.");
-    }
-
-    rp.file("textures/items/physics_tool.png",texture);
-
-    status.textContent = "Creating MCADDON...";
-
-    const bpBlob = await bp.generateAsync({type:"blob"});
-    const rpBlob = await rp.generateAsync({type:"blob"});
-
-    const addon = new JSZip();
-
-    addon.file("Realistic_Physics_BP.mcpack",bpBlob);
-    addon.file("Realistic_Physics_RP.mcpack",rpBlob);
-
-    const finalBlob = await addon.generateAsync({
-      type:"blob",
-      compression:"DEFLATE"
+  for (const player of players) {
+    const underBlock = player.dimension.getBlock({
+      x: Math.floor(player.location.x),
+      y: Math.floor(player.location.y) - 1,
+      z: Math.floor(player.location.z)
     });
+    const standingLetter = getBlockLetter(underBlock);
+    const isSafe = standingLetter === currentLetter;
 
-    const url = URL.createObjectURL(finalBlob);
-    const link = document.createElement("a");
-
-    link.href = url;
-    link.download = "Realistic_Physics_Weight_System.mcaddon";
-    link.textContent = "DOWNLOAD REALISTIC PHYSICS";
-
-    downloads.appendChild(link);
-    status.textContent = "Your MCADDON is ready!";
-
-  } catch(error) {
-    status.textContent = "Error: " + error.message;
-  } finally {
-    button.disabled = false;
+    player.onScreenDisplay.setActionBar(
+      \`§eLetter: §l§b\${currentLetter}§r §7| §fTime: §c\${timeLeft}s §7| \${isSafe ? "§aSAFE!" : "§cMOVE!"}\`
+    );
   }
-};
+
+  if (timeLeft <= 0) {
+    for (const player of players) {
+      player.playSound("random.explode");
+      clearUnsafeBlocks(player);
+    }
+    pickLetter();
+  } else {
+    timeLeft--;
+  }
+}, 20);
+`;
+
+  zip.file("manifest.json", JSON.stringify(manifest, null, 2));
+  zip.file("scripts/main.js", scriptCode.trim());
+
+  const blob = await zip.generateAsync({ type: "blob" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "DisappearingLetterBlocks.mcaddon";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
 </script>
+
 </body>
 </html>
