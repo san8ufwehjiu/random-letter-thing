@@ -3,8 +3,8 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Disappearing Letter Blocks Addon</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disappearing Letter Blocks</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <style>
 body {
@@ -15,7 +15,7 @@ body {
   padding:25px;
 }
 button {
-  background:#27a844;
+  background:#28a745;
   color:white;
   border:0;
   padding:16px 24px;
@@ -23,23 +23,27 @@ button {
   font-size:18px;
   font-weight:bold;
 }
-p {color:#ccc;line-height:1.5}
 </style>
 </head>
 <body>
 <h1>Disappearing Letter Blocks</h1>
 <p>Minecraft Bedrock 26.62</p>
-<p>All 26 letters • Chunk clearing • Falling • Regeneration • Safe teleport</p>
+<p>Full chunk clearing • Natural falling • Regeneration • 26 letters</p>
 <button id="download">Download .mcaddon</button>
-<p id="status">Ready to build your addon.</p>
+<p id="status">Ready</p>
 
 <script>
-document.getElementById("download").addEventListener("click", async () => {
+document.getElementById("download").onclick = async () => {
   const status = document.getElementById("status");
-  const zip = new JSZip();
+
+  if (typeof JSZip === "undefined") {
+    status.textContent = "ZIP library did not load. Refresh and try again.";
+    return;
+  }
 
   status.textContent = "Building addon...";
 
+  const zip = new JSZip();
   const BP = "DisappearingLetterBlocks_BP";
   const RP = "DisappearingLetterBlocks_RP";
 
@@ -50,34 +54,28 @@ document.getElementById("download").addEventListener("click", async () => {
     format_version: 2,
     header: {
       name: "Disappearing Letter Blocks BP",
-      description: "Letter block survival game",
+      description: "Full chunk letter survival game",
       uuid: bpUUID,
-      version: [1, 0, 0],
+      version: [1, 2, 0],
       min_engine_version: [1, 21, 0]
     },
     modules: [
       {
         type: "data",
         uuid: "d9b3c9a1-7f21-4e65-a8c4-6c8a7e2b1003",
-        version: [1, 0, 0]
+        version: [1, 2, 0]
       },
       {
         type: "script",
         language: "javascript",
         entry: "scripts/main.js",
         uuid: "d9b3c9a1-7f21-4e65-a8c4-6c8a7e2b1004",
-        version: [1, 0, 0]
+        version: [1, 2, 0]
       }
     ],
     dependencies: [
-      {
-        module_name: "@minecraft/server",
-        version: "1.17.0"
-      },
-      {
-        uuid: rpUUID,
-        version: [1, 0, 0]
-      }
+      { module_name: "@minecraft/server", version: "1.17.0" },
+      { uuid: rpUUID, version: [1, 2, 0] }
     ]
   }, null, 2));
 
@@ -85,16 +83,16 @@ document.getElementById("download").addEventListener("click", async () => {
     format_version: 2,
     header: {
       name: "Disappearing Letter Blocks RP",
-      description: "Resources for Disappearing Letter Blocks",
+      description: "Resources for the letter survival game",
       uuid: rpUUID,
-      version: [1, 0, 0],
+      version: [1, 2, 0],
       min_engine_version: [1, 21, 0]
     },
     modules: [
       {
         type: "resources",
         uuid: "d9b3c9a1-7f21-4e65-a8c4-6c8a7e2b1005",
-        version: [1, 0, 0]
+        version: [1, 2, 0]
       }
     ]
   }, null, 2));
@@ -103,55 +101,39 @@ document.getElementById("download").addEventListener("click", async () => {
 import { world, system, BlockPermutation } from "@minecraft/server";
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
-
 const ROUND_SECONDS = 10;
-const FALL_TIME_TICKS = 40;
+const FALL_SECONDS = 3;
 
-// Full vertical chunk scan.
-// Some dimensions may reject part of this height range.
-const MIN_Y = -64;
-const MAX_Y = 319;
-
-// These blocks are skipped to avoid losing container contents
-// or other block-entity data that this script cannot fully save.
-const PROTECTED_BLOCKS = [
-  "chest",
-  "trapped_chest",
-  "barrel",
-  "shulker_box",
-  "furnace",
-  "blast_furnace",
-  "smoker",
-  "hopper",
-  "dispenser",
-  "dropper",
-  "brewing_stand",
-  "sign",
-  "hanging_sign",
-  "skull",
-  "banner",
-  "command_block",
-  "structure_block",
-  "jigsaw"
-];
+const OVERWORLD_MIN_Y = -64;
+const OVERWORLD_MAX_Y = 319;
 
 let currentLetter = "";
 let timeLeft = ROUND_SECONDS;
-let roundPhase = "playing";
-let roundBusy = false;
+let phase = "playing";
+let busy = false;
 
 let savedBlocks = [];
-let playerAnchors = new Map();
-let lockInterval = undefined;
+let playerStarts = new Map();
 
-function getBlockLetter(typeId) {
-  const shortName = typeId.split(":").pop();
-  const firstLetter = shortName.replace(/[^a-z]/gi, "").charAt(0);
-  return firstLetter.toUpperCase();
+function getHeight(dimension) {
+  if (dimension.id === "minecraft:nether") {
+    return { min: 0, max: 127 };
+  }
+
+  if (dimension.id === "minecraft:the_end") {
+    return { min: 0, max: 255 };
+  }
+
+  return {
+    min: OVERWORLD_MIN_Y,
+    max: OVERWORLD_MAX_Y
+  };
 }
 
-function isProtected(typeId) {
-  return PROTECTED_BLOCKS.some(name => typeId.includes(name));
+function getLetter(typeId) {
+  const name = typeId.split(":").pop();
+  const clean = name.replace(/[^a-z]/gi, "");
+  return clean.length ? clean[0].toUpperCase() : "";
 }
 
 function isAir(typeId) {
@@ -163,29 +145,28 @@ function isAir(typeId) {
 function pickLetter() {
   currentLetter = LETTERS[Math.floor(Math.random() * LETTERS.length)];
   timeLeft = ROUND_SECONDS;
-  roundPhase = "playing";
-  roundBusy = false;
+  phase = "playing";
+  busy = false;
   savedBlocks = [];
+  playerStarts.clear();
 
-  world.sendMessage("§eNext letter: §l" + currentLetter);
+  world.sendMessage("§eNEXT LETTER: §l" + currentLetter);
 }
 
-function getPlayerChunks() {
+function getChunks() {
   const chunks = new Map();
 
   for (const player of world.getAllPlayers()) {
-    const location = player.location;
-    const chunkX = Math.floor(location.x / 16);
-    const chunkZ = Math.floor(location.z / 16);
+    const x = Math.floor(player.location.x / 16);
+    const z = Math.floor(player.location.z / 16);
     const dimension = player.dimension;
-    const key = dimension.id + ":" + chunkX + ":" + chunkZ;
+    const key = dimension.id + ":" + x + ":" + z;
 
     if (!chunks.has(key)) {
       chunks.set(key, {
-        key,
         dimension,
-        chunkX,
-        chunkZ
+        chunkX: x,
+        chunkZ: z
       });
     }
   }
@@ -193,135 +174,89 @@ function getPlayerChunks() {
   return Array.from(chunks.values());
 }
 
-function lockPlayersAtZero() {
-  playerAnchors.clear();
+function savePlayerPositions() {
+  playerStarts.clear();
 
   for (const player of world.getAllPlayers()) {
-    playerAnchors.set(player.id, {
+    playerStarts.set(player.id, {
       x: player.location.x,
+      y: player.location.y,
       z: player.location.z,
       dimensionId: player.dimension.id
     });
   }
-
-  if (lockInterval !== undefined) {
-    system.clearRun(lockInterval);
-  }
-
-  // Keep players in their horizontal positions while the blocks clear.
-  // Their vertical position is preserved so they can fall after clearing.
-  lockInterval = system.runInterval(() => {
-    if (roundPhase !== "clearing") {
-      system.clearRun(lockInterval);
-      lockInterval = undefined;
-      return;
-    }
-
-    for (const player of world.getAllPlayers()) {
-      const anchor = playerAnchors.get(player.id);
-      if (!anchor) continue;
-      if (player.dimension.id !== anchor.dimensionId) continue;
-
-      const dx = Math.abs(player.location.x - anchor.x);
-      const dz = Math.abs(player.location.z - anchor.z);
-
-      if (dx > 0.08 || dz > 0.08) {
-        try {
-          player.teleport({
-            x: anchor.x,
-            y: player.location.y,
-            z: anchor.z
-          });
-        } catch {}
-      }
-    }
-  }, 1);
 }
 
-function saveBlock(block, x, y, z, dimension) {
-  const typeId = block.typeId;
+function* clearFullChunks(chunks) {
+  world.sendMessage("§cTHE FULL CHUNK IS DISAPPEARING!");
 
-  if (isAir(typeId)) return;
-  if (isProtected(typeId)) return;
-
-  // Blocks whose names begin with the selected letter stay in place.
-  if (getBlockLetter(typeId) === currentLetter) return;
-
-  let states = {};
-
-  try {
-    states = block.permutation.getAllStates();
-  } catch {}
-
-  savedBlocks.push({
-    dimension,
-    x,
-    y,
-    z,
-    typeId,
-    states
-  });
-
-  // Bedrock is deliberately attempted too. Minecraft may reject
-  // changing protected vanilla blocks even when the script requests it.
-  try {
-    block.setType("minecraft:air");
-  } catch {}
-}
-
-function* clearChunksJob(chunks) {
-  world.sendMessage("§cThe blocks are disappearing!");
+  let work = 0;
 
   for (const chunk of chunks) {
+    const dimension = chunk.dimension;
     const startX = chunk.chunkX * 16;
     const startZ = chunk.chunkZ * 16;
+    const height = getHeight(dimension);
 
-    for (let x = startX; x < startX + 16; x++) {
-      for (let z = startZ; z < startZ + 16; z++) {
-        for (let y = MIN_Y; y <= MAX_Y; y++) {
+    // Scan every block position in the 16x16 chunk column.
+    for (let y = height.min; y <= height.max; y++) {
+      for (let x = startX; x < startX + 16; x++) {
+        for (let z = startZ; z < startZ + 16; z++) {
           try {
-            const block = chunk.dimension.getBlock({ x, y, z });
+            const block = dimension.getBlock({ x, y, z });
 
-            if (block) {
-              saveBlock(block, x, y, z, chunk.dimension);
+            if (block && !isAir(block.typeId)) {
+              if (getLetter(block.typeId) !== currentLetter) {
+                const states = block.permutation.getAllStates();
+
+                savedBlocks.push({
+                  dimensionId: dimension.id,
+                  x,
+                  y,
+                  z,
+                  typeId: block.typeId,
+                  states
+                });
+
+                block.setType("minecraft:air");
+              }
             }
           } catch {}
 
-          // Yield regularly so the script scheduler can continue.
-          yield;
+          work++;
+          if (work % 64 === 0) yield;
         }
       }
     }
   }
 
-  roundPhase = "falling";
+  // No player locking: players are already falling as blocks vanish.
+  phase = "falling";
+  world.sendMessage("§6THE CHUNK IS CLEAR! KEEP FALLING!");
 
-  world.sendMessage("§6The chunk is clear! Fall!");
-
-  // Give players time to drop before restoring the blocks.
-  for (let tick = 0; tick < FALL_TIME_TICKS; tick++) {
+  for (let i = 0; i < FALL_SECONDS * 20; i++) {
     yield;
   }
 
-  roundPhase = "restoring";
-  world.sendMessage("§aRegenerating the blocks...");
+  phase = "restoring";
+  world.sendMessage("§aRESTORING THE CHUNK!");
 
-  yield* restoreBlocksJob();
+  yield* restoreFullChunks();
 
-  // Teleport immediately after regeneration, before another game tick.
-  teleportPlayersAboveGround();
+  // Teleport only players who are still in the world.
+  teleportSurvivingPlayers();
 
-  playerAnchors.clear();
-  roundPhase = "playing";
-
-  world.sendMessage("§bThe ground is back! Get ready!");
+  world.sendMessage("§bCHUNK RESTORED!");
   pickLetter();
 }
 
-function* restoreBlocksJob() {
+function* restoreFullChunks() {
+  let work = 0;
+
   for (const saved of savedBlocks) {
     try {
-      const block = saved.dimension.getBlock({
+      const dimension = world.getDimension(saved.dimensionId);
+      const block = dimension.getBlock({
         x: saved.x,
         y: saved.y,
         z: saved.z
@@ -335,7 +270,6 @@ function* restoreBlocksJob() {
           );
           block.setPermutation(permutation);
         } catch {
-          // Fallback if a saved block state cannot be restored.
           try {
             block.setType(saved.typeId);
           } catch {}
@@ -343,20 +277,28 @@ function* restoreBlocksJob() {
       }
     } catch {}
 
-    yield;
+    work++;
+    if (work % 64 === 0) yield;
   }
 
   savedBlocks = [];
 }
 
-function isEmptyForPlayer(typeId) {
+function isEmpty(typeId) {
   return isAir(typeId) ||
          typeId === "minecraft:water" ||
          typeId === "minecraft:flowing_water";
 }
 
-function findSafeY(dimension, x, z) {
-  for (let y = MAX_Y; y >= MIN_Y + 2; y--) {
+function findSafeGround(dimension, x, z, originalY) {
+  const height = getHeight(dimension);
+  let bestY;
+  let bestDistance = Infinity;
+
+  const low = Math.max(height.min, Math.floor(originalY) - 20);
+  const high = Math.min(height.max - 2, Math.floor(originalY) + 20);
+
+  for (let y = low; y <= high; y++) {
     try {
       const floor = dimension.getBlock({ x, y, z });
       const above1 = dimension.getBlock({ x, y: y + 1, z });
@@ -365,89 +307,96 @@ function findSafeY(dimension, x, z) {
       if (!floor || !above1 || !above2) continue;
 
       if (
-        !isEmptyForPlayer(floor.typeId) &&
-        isEmptyForPlayer(above1.typeId) &&
-        isEmptyForPlayer(above2.typeId)
+        !isEmpty(floor.typeId) &&
+        isEmpty(above1.typeId) &&
+        isEmpty(above2.typeId)
       ) {
-        return y + 1;
+        const distance = Math.abs((y + 1) - originalY);
+
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          bestY = y + 1;
+        }
       }
     } catch {}
   }
 
-  return undefined;
+  return bestY;
 }
 
-function teleportPlayersAboveGround() {
+function teleportSurvivingPlayers() {
   for (const player of world.getAllPlayers()) {
-    try {
-      const x = Math.floor(player.location.x);
-      const z = Math.floor(player.location.z);
+    const start = playerStarts.get(player.id);
+    if (!start) continue;
+    if (player.dimension.id !== start.dimensionId) continue;
 
-      const safeY = findSafeY(player.dimension, x, z);
+    try {
+      const x = Math.floor(start.x);
+      const z = Math.floor(start.z);
+      const safeY = findSafeGround(
+        player.dimension,
+        x,
+        z,
+        start.y
+      );
 
       if (safeY !== undefined) {
         player.teleport({
-          x: x + 0.5,
+          x: start.x,
           y: safeY,
-          z: z + 0.5
+          z: start.z
         });
       } else {
-        // Fallback: use the original horizontal position and a high
-        // position if no safe surface can be found.
-        const anchor = playerAnchors.get(player.id);
-
-        if (anchor) {
-          player.teleport({
-            x: anchor.x,
-            y: 100,
-            z: anchor.z
-          });
-        }
+        // If no safe floor is found near the original height,
+        // leave the player where they are rather than teleporting
+        // them into unknown blocks.
+        world.sendMessage("§eCould not find safe ground for " + player.name);
       }
     } catch {}
   }
 }
 
 function startRound() {
-  if (roundBusy) return;
+  if (busy) return;
 
-  roundBusy = true;
-  roundPhase = "clearing";
+  busy = true;
+  phase = "clearing";
 
-  // This happens immediately when the countdown reaches zero.
-  world.sendMessage("§c§lTIME'S UP!");
-  lockPlayersAtZero();
+  world.sendMessage("§c§lTIME IS UP! FALL!");
 
-  const chunks = getPlayerChunks();
+  // Save original player locations only for the final return.
+  // Nothing holds or teleports players during the fall.
+  savePlayerPositions();
+
+  const chunks = getChunks();
 
   if (chunks.length === 0) {
-    roundPhase = "playing";
-    roundBusy = false;
+    pickLetter();
     return;
   }
 
-  system.runJob(clearChunksJob(chunks));
+  system.runJob(clearFullChunks(chunks));
 }
 
 function updateActionbar() {
   for (const player of world.getAllPlayers()) {
     try {
-      if (roundPhase === "playing") {
+      if (phase === "playing") {
         player.onScreenDisplay.setActionBar(
-          "§eLetter: §l" + currentLetter +
-          " §r§7| §eTime: §l" + timeLeft
+          "§eLETTER: §l" + currentLetter +
+          " §r§7| §eTIME: §l" + timeLeft
         );
-      } else if (roundPhase === "clearing") {
+      } else if (phase === "clearing") {
         player.onScreenDisplay.setActionBar(
-          "§cLOCKED! §7| Clearing chunk..."
+          "§cBLOCKS DISAPPEARING! FALL!"
         );
-      } else if (roundPhase === "falling") {
+      } else if (phase === "falling") {
         player.onScreenDisplay.setActionBar(
-          "§6FALL! §7| The blocks are gone!"
+          "§6FALLING! §7The chunk is empty!"
         );
-      } else if (roundPhase === "restoring") {
+      } else if (phase === "restoring") {
         player.onScreenDisplay.setActionBar(
-          "§aRegenerating ground..."
+          "§aRESTORING THE CHUNK..."
         );
       }
     } catch {}
@@ -459,7 +408,7 @@ pickLetter();
 system.runInterval(() => {
   updateActionbar();
 
-  if (roundPhase !== "playing" || roundBusy) return;
+  if (phase !== "playing" || busy) return;
 
   timeLeft--;
 
@@ -481,19 +430,18 @@ system.runInterval(() => {
 
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-
     link.href = url;
-    link.download = "DisappearingLetterBlocks.mcaddon";
+    link.download = "DisappearingLetterBlocks_FallAndRestore.mcaddon";
     document.body.appendChild(link);
     link.click();
     link.remove();
 
     setTimeout(() => URL.revokeObjectURL(url), 3000);
-    status.textContent = "Addon downloaded! Try importing it into Minecraft.";
+    status.textContent = "Downloaded! Import into Minecraft.";
   } catch (error) {
-    status.textContent = "Download failed: " + error.message;
+    status.textContent = "Download error: " + error.message;
   }
-});
+};
 </script>
 </body>
 </html>
